@@ -3,23 +3,24 @@
  "since": 1758835646428,
  "line": [],
  "seen": [
-  "UCHvIoOMYwwwk9V9rc7xhCJQ"
+  "UCHvIoOMYwwwk9V9rc7xhCJQ",
+  "UCfmJltpjJ3wmINcMD9JZPNA"
  ],
- "turns": 1,
+ "turns": 2,
  "current": {
-  "id": "UCHvIoOMYwwwk9V9rc7xhCJQ",
-  "name": "Mike Tackett"
+  "id": "UCfmJltpjJ3wmINcMD9JZPNA",
+  "name": "@VuDidIt"
  },
  "day": "2026-12-31",
- "today": 1,
+ "today": 2,
  "sweptOn": "2026-12-31",
  "waitUntil": 0,
- "lastTurn": 0,
+ "lastTurn": 1798759671049,
  "quotaDay": "",
  "paused": false,
  "removing": false,
  "asked": {},
- "checks": 0,
+ "checks": 1,
  "owed": [],
  "files": {
   "sheet": "1Zx-nVwDrhSgFV_fw90szOvKzLLfof_nFBPub-MtPRCk",
