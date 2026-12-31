@@ -213,6 +213,11 @@ export async function check({ env, config, studio, log = console.log, fetchPictu
       const day = (p) => new Date(p.at).toISOString().slice(0, 16).replace("T", " ");
       log(`      recent list: ${recent.people.length} shown, newest ${recent.people[0] ? day(recent.people[0]) : "none"}. full list: ${all.people.length} shown of ${all.total ?? "?"}, newest ${all.people.length ? day(all.people.toSorted((a, b) => b.at - a.at)[0]) : "none"}`);
       first = recent.people[0]; if (!first) throw new Error("YouTube shows nobody with public subscriptions yet. Ask a friend to subscribe with theirs public."); return `newest is ${cleanName(first.name)}`; },
+    ...(config.friend && { "Can see your friend": async () => {
+      const at = await yt.subscribed(config.friend, me.id);
+      if (!at) throw new Error("YouTube says that channel isn't subscribed to yours.");
+      return `subscribed ${new Date(at).toISOString().slice(0, 16).replace("T", " ")}`;
+    } }),
     "Can draw their thumbnail": async () => {
       const s = await studio();
       let note = "picture passed the safety check", avatar;

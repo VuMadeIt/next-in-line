@@ -51,6 +51,11 @@ export function youtube(env, token) {
         return { id: i.subscriberSnippet.channelId, name: i.subscriberSnippet.title, avatar: (t.high ?? t.medium ?? t.default)?.url, at: Date.parse(i.snippet.publishedAt) };
       }) };
     },
+    // Can YouTube see that one particular channel subscribes to mine? Throws if their subscriptions are private.
+    async subscribed(them, me) {
+      const i = (await call(token, "GET", `${api}/subscriptions?part=snippet&channelId=${them}&forChannelId=${me}`)).items?.[0];
+      return i && Date.parse(i.snippet.publishedAt);
+    },
     async video(id) {
       const v = (await call(token, "GET", `${api}/videos?part=snippet,statistics&id=${encodeURIComponent(id)}`)).items?.[0];
       if (!v) throw new Error(`Can't find video "${id}". Check videoId in config.json`);

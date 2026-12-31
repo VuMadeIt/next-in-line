@@ -36,6 +36,7 @@ Your channel also needs a verified phone number (youtube.com/verify) or YouTube 
 - `design`: `crown`, `latest`, `next` or `plain` (see below)
 - `title`: put `{name}` in it to show their name too. Without it, the title stays the same and only the thumbnail changes.
 - `emptyTitle`: the title while nobody is up, for example right after you remove someone
+- `friend`: optional, for testing. A channel id, and **check** tells you whether YouTube can see that they subscribe
 - `minutesEach`: how long each person stays up
 - `blockedWords`: English swearing and slurs are already blocked. Add anything else you don't want on your video.
 
