@@ -42,7 +42,7 @@ export function youtube(env, token) {
     async channel() {
       const c = (await call(token, "GET", `${api}/channels?part=snippet,status&mine=true`)).items?.[0];
       if (!c) throw new Error("This Google account has no YouTube channel. Run npm run connect and pick your channel.");
-      return { id: c.id, name: c.snippet.title, verified: c.status?.longUploadsStatus === "allowed" };
+      return { id: c.id, name: c.snippet.customUrl ? `${c.snippet.title}, ${c.snippet.customUrl}` : c.snippet.title, verified: c.status?.longUploadsStatus === "allowed" };
     },
     async subscribers(pageToken) {
       const d = await call(token, "GET", `${api}/subscriptions?part=snippet,subscriberSnippet&myRecentSubscribers=true&maxResults=50${pageToken ? `&pageToken=${pageToken}` : ""}`);
