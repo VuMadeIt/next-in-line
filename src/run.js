@@ -7,7 +7,7 @@ const HOUR = 3600e3;
 const pacificDay = (now) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(now); // when YouTube's allowance resets
 const clock = (now) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", dateStyle: "medium", timeStyle: "short" }).format(now);
 
-export const newState = () => ({ videoId: "", since: null, line: [], seen: [], turns: 0, current: null, day: "", today: 0, sweptOn: "", waitUntil: 0, lastTurn: 0, quotaDay: "", paused: false, removing: false, owed: [], files: null });
+export const newState = () => ({ videoId: "", since: null, line: [], seen: [], turns: 0, current: null, day: "", today: 0, sweptOn: "", waitUntil: 0, lastTurn: 0, quotaDay: "", paused: false, removing: false, asked: {}, checks: 0, owed: [], files: null });
 
 // Accepts a video id or any kind of YouTube link.
 export function videoIdFrom(text) {
@@ -21,8 +21,30 @@ const outOfUnits = (e) => ["quotaExceeded", "dailyLimitExceeded"].includes(e.rea
 const slowDown = (e) => e.status === 429 || ["uploadRateLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded"].includes(e.reason);
 const badTitle = (e) => e.status === 400 && /title/i.test(`${e.reason} ${e.message}`);
 
+// YouTube's list of new subscribers can be hours behind. So also ask about each person who commented: do they subscribe?
+async function fromComments(yt, me, state, config, now, log) {
+  let people;
+  try { people = await yt.commenters(config.videoId); }
+  catch (e) { log(`Couldn't read the comments (${e.message}).`); return []; }
+  const seen = new Set(state.seen), found = [];
+  let asks = 0;
+  for (const p of people) {
+    const before = state.asked[p.id];
+    if (p.id === me || seen.has(p.id) || (before && (before.tries >= 6 || now < before.next))) continue;
+    if (asks >= 15 || state.checks >= 600) break; // each question costs 1 of the day's units
+    seen.add(p.id); asks++; state.checks++;
+    let at;
+    try { at = await yt.subscribed(p.id, me); }
+    catch (e) { if (outOfUnits(e)) break; if (e.status !== 403 && e.status !== 404) { log(`Couldn't ask about a commenter (${e.message}).`); continue; } } // 403: their subscriptions are private
+    if (at) { found.push({ ...p, at }); delete state.asked[p.id]; }
+    else { const tries = (before?.tries ?? 0) + 1; state.asked[p.id] = { tries, next: now + [0.1, 0.5, 2, 8, 24, 0][tries - 1] * HOUR }; } // they might change the setting, so ask again later
+  }
+  if (asks) log(`Asked YouTube about ${asks} ${asks === 1 ? "person" : "people"} who commented. ${found.length} can join.`);
+  return found;
+}
+
 // Everybody new goes to the back of the line, in the order they subscribed.
-export async function joinTheLine(yt, state, config, now, log = () => {}) {
+export async function joinTheLine(yt, state, config, now, log = () => {}, me = null) {
   const seen = new Set(state.seen);
   const first = !state.since;
   // Once a day look through the whole list, to catch people who only just made their subscriptions public.
@@ -40,6 +62,7 @@ export async function joinTheLine(yt, state, config, now, log = () => {}) {
     if (people.length && people.every((p) => p.at < state.since)) break;
   } while (page && pages < 20);
 
+  if (me && !first) for (const p of await fromComments(yt, me, state, config, now, log)) if (!found.some((f) => f.id === p.id)) found.push(p);
   const allowed = (p) => { const name = cleanName(p.name); return name && !isRude(name, config.blockedWords ?? []); };
   let joining;
   if (first) { // first run: start with the newest person, don't queue your whole history
@@ -67,16 +90,17 @@ export async function run({ env, config, state, studio, now = Date.now(), rightN
   if (state.paused && !state.removing) return log("Paused.");
   const day = pacificDay(now);
   if (state.quotaDay === day) return log("YouTube's daily allowance is used up. The line carries on after midnight Pacific time.");
-  if (state.day !== day) Object.assign(state, { day, today: 0 });
+  if (state.day !== day) Object.assign(state, { day, today: 0, checks: 0 });
 
   // A turn costs about 50 of YouTube's 10,000 daily units, or 100 if the title changes too.
-  const perDay = Math.min(config.perDay ?? 180, config.title.includes("{name}") ? 90 : 180);
+  const perDay = Math.min(config.perDay ?? 170, config.title.includes("{name}") ? 86 : 170);
   const each = (config.minutesEach ?? 8) * 60e3;
   let joined = 0;
   try {
     const yt = youtube(env, await signIn(env, env.YOUTUBE_REFRESH_TOKEN));
     if (state.removing) await cover(yt);
-    joined = await joinTheLine(yt, state, config, now, log);
+    state.me ??= (await yt.channel()).id;
+    joined = await joinTheLine(yt, state, config, now, log, state.me);
     log(`${joined} joined. ${state.line.length} in line.`);
 
     if (state.paused) log("Paused.");

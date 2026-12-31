@@ -51,6 +51,12 @@ export function youtube(env, token) {
         return { id: i.subscriberSnippet.channelId, name: i.subscriberSnippet.title, avatar: (t.high ?? t.medium ?? t.default)?.url, at: Date.parse(i.snippet.publishedAt) };
       }) };
     },
+    // Everyone who commented lately. This list is up to date within seconds, unlike the subscriber list.
+    async commenters(id) {
+      const d = await call(token, "GET", `${api}/commentThreads?part=snippet&videoId=${encodeURIComponent(id)}&order=time&maxResults=100`);
+      return (d.items ?? []).map((i) => i.snippet.topLevelComment.snippet).filter((c) => c.authorChannelId?.value)
+        .map((c) => ({ id: c.authorChannelId.value, name: c.authorDisplayName, avatar: c.authorProfileImageUrl?.replace(/=s\d+-/, "=s800-") }));
+    },
     // Can YouTube see that one particular channel subscribes to mine? Throws if their subscriptions are private.
     async subscribed(them, me) {
       const i = (await call(token, "GET", `${api}/subscriptions?part=snippet&channelId=${them}&forChannelId=${me}`)).items?.[0];

@@ -68,8 +68,9 @@ GitHub app, Actions, Next in line, Run workflow:
 
 ## Limits
 
+- **Ask people to comment.** YouTube's list of new subscribers can be hours behind. When someone comments, the program asks YouTube about that person directly, so they get in line within minutes.
 - YouTube only shows people whose subscriptions are public. The default is private. Someone who changes the setting later still gets in line within a day.
-- A turn costs about 101 of YouTube's 10,000 daily units, so 90 turns a day is the ceiling. With a title that stays the same it's about 51, so 180 turns a day: one every 8 minutes, all day.
+- A turn costs about 101 of YouTube's 10,000 daily units, so 90 turns a day is the ceiling. With a title that stays the same it's about 51, so 170 turns a day, about one every 8 minutes.
 - If YouTube's daily allowance runs out, it waits for the next day. Use a Google Cloud project that nothing else uses, because the allowance is shared by everything in the project.
 - The repo is meant to be public, because GitHub then runs it free every 15 minutes. Your secrets stay hidden, but anyone can see the code and `state.json` (the line).
 - If you make it private, change the cron line in `.github/workflows/next-in-line.yml` to `7,37 * * * *`. That's 48 turns a day inside GitHub's free time, as long as each run takes under a minute.

@@ -74,7 +74,7 @@ test("a viral day at the public repo speed stays inside YouTube's 10,000", async
   const start = Date.parse("2026-12-28T08:00:00Z"); g.subscribe("first", start - MIN);
   for (let m = 0; m < 1440; m += 15) { for (let i = 0; i < 40; i++) g.subscribe(`v${m}-${i}`, start + m * MIN - i * 1000); await go(start + m * MIN); }
   console.log(`      ${state.today} turns, ${g.units.toLocaleString("en")} of 10,000 units, ${state.line.length} still in line`);
-  assert.equal(state.today, 90); assert.ok(g.units <= 10000);
+  assert.equal(state.today, 86); assert.ok(g.units <= 10000);
 });
 test("first subscriber has a rude name: the next one starts, and old subscribers never flood in", async () => {
   for (let i = 0; i < 60; i++) g.subscribe("old" + i, NOON - (200 - i) * MIN); g.subscribe("poop", NOON - MIN);
@@ -157,9 +157,21 @@ test("everyone gets their full 8 minutes, unless you press the button", async ()
   await go(NOON + 8 * MIN); assert.equal(state.turns, 2); g.subscribe("c", NOON + 9 * MIN); await go(NOON + 10 * MIN, { rightNow: true }); assert.equal(state.turns, 3);
 });
 test("a full day at 8 minutes each fits inside YouTube's 10,000", async () => {
-  const start = Date.parse("2026-12-28T08:00:00Z"); config.title = "fixed"; config.perDay = 180; g.subscribe("first", start - MIN);
-  for (let m = 0; m < 1440; m += 8) { for (let i = 0; i < 5; i++) g.subscribe(`d${m}-${i}`, start + m * MIN - i * 1000); await go(start + m * MIN); }
-  console.log(`      ${state.today} turns, ${g.units} units, ${state.line.length} waiting`); assert.equal(state.today, 180); assert.ok(g.units < 10000);
+  const start = Date.parse("2026-12-28T08:00:00Z"); config.title = "fixed"; config.perDay = 170; g.subscribe("first", start - MIN);
+  for (let m = 0; m < 1440; m += 8) { for (let i = 0; i < 5; i++) { g.subscribe(`d${m}-${i}`, start + m * MIN - i * 1000); g.comments.unshift(`UCd${m}-${i}`, `UCnobody${m}-${i}`); } g.comments.length = Math.min(g.comments.length, 100); await go(start + m * MIN); }
+  console.log(`      ${state.today} turns, ${g.units} units, ${state.line.length} waiting`); assert.equal(state.today, 170); assert.ok(g.units < 10000);
+});
+test("YouTube's list is hours behind: a comment gets you in right away", async () => {
+  g.subscribe("first", NOON - MIN); await go(NOON); g.subscribe("ann", NOON + MIN); g.hidden.push("UCann"); g.comments = ["UCann", "UCstranger", "ME"];
+  await go(NOON + 15 * MIN); assert.equal(title(), "@ann is my latest subscriber"); assert.equal(state.line.length, 0);
+  g.hidden = []; await go(NOON + 30 * MIN); assert.equal(state.turns, 2); // the list catching up later doesn't give a second turn
+});
+test("commented while private, then changed the setting: asked again and let in", async () => {
+  g.subscribe("first", NOON - MIN); await go(NOON); g.subscribe("shy", NOON + MIN, "UCshy", false); g.hidden.push("UCshy"); g.comments = ["UCshy"];
+  await go(NOON + 15 * MIN); assert.equal(state.turns, 1); g.subs.find((s) => s.id === "UCshy").isPublic = true; await go(NOON + 30 * MIN); assert.equal(title(), "@shy is my latest subscriber");
+});
+test("comments turned off doesn't stop anything", async () => {
+  g.break = [{ on: "GET /yt/commentThreads", code: 403, reason: "commentsDisabled" }]; g.subscribe("a", NOON - MIN); await go(NOON); g.subscribe("b", NOON + MIN); await go(NOON + 15 * MIN); assert.equal(state.turns, 2);
 });
 test("names: long, invisible and tricky ones", () => {
   assert.ok(makeTitle(config.title, "👩‍👩‍👧‍👦".repeat(30)).length <= 100); assert.equal(cleanName(" <b>Max\u202E\n Power "), "bMax Power"); assert.equal(makeTitle("{name}!", "$&"), "$&!"); assert.equal(isRude("Discover", ["poop"]), false);

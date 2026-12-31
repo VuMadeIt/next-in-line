@@ -20,5 +20,9 @@ A YouTube video whose title and thumbnail show each subscriber in turn. Read REA
 - The thumbnail stays simple: white background, profile picture in a circle, a few words, an arrow, and the crown the owner asked for. The owner rejected busier designs.
 - One bad name, picture or Google error must never stop the line for everyone else.
 
+## Learned the hard way
+- `myRecentSubscribers` left out a new public subscriber for over an hour, while `subscriptions?channelId=X&forChannelId=me` showed them right away. That's why commenters are checked one by one.
+- GitHub's cron didn't fire for this new repo, so every run starts the next one.
+
 ## Not done yet
 - Not connected to a real channel yet, and never run on GitHub's machines. The Google calls have only run against the pretend version.

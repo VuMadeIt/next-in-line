@@ -1,7 +1,7 @@
 // A pretend YouTube, Sheets and Drive, so nothing real gets touched.
 import http from "node:http";
 export async function fakeGoogle() {
-  const g = { units: 0, subs: [], thumbs: [], thumbLimit: Infinity, driveDown: false, channel: { id: "ME", snippet: { title: "Lucas" }, status: { longUploadsStatus: "allowed" } }, break: [], calls: [], lag: 0, turns: [], line: [], pictures: [], shared: [],
+  const g = { units: 0, subs: [], thumbs: [], thumbLimit: Infinity, driveDown: false, channel: { id: "ME", snippet: { title: "Lucas" }, status: { longUploadsStatus: "allowed" } }, break: [], calls: [], comments: [], hidden: [], turns: [], line: [], pictures: [], shared: [],
     video: { id: "VID", snippet: { channelId: "ME", channelTitle: "Lucas", title: "old", categoryId: "22", tags: ["jobs"], defaultLanguage: "en", description: "hello" }, statistics: { viewCount: "1234567" } },
     subscribe(name, at, id = "UC" + name, isPublic = true) { g.subs = g.subs.filter((s) => s.id !== id); g.subs.push({ name, id, at, isPublic }); } };
   const server = http.createServer(async (req, res) => {
@@ -17,8 +17,10 @@ export async function fakeGoogle() {
     if (p.startsWith("/yt")) {
       const cost = req.method === "GET" ? 1 : 50; if (g.units + cost > 10000) return fail(403, "quota exceeded", "quotaExceeded"); g.units += cost;
       if (p === "/yt/channels") return send(200, { items: g.channel ? [g.channel] : [] });
+      if (p === "/yt/commentThreads") return send(200, { items: g.comments.map((c) => ({ snippet: { topLevelComment: { snippet: { authorDisplayName: "@" + c.replace("UC", ""), authorChannelId: { value: c }, authorProfileImageUrl: "https://yt3.ggpht.com/x=s48-c-k" } } } })) });
+      if (p === "/yt/subscriptions" && url.searchParams.get("channelId")) { const s = g.subs.find((x) => x.id === url.searchParams.get("channelId")); if (s && !s.isPublic) return fail(403, "private", "subscriptionForbidden"); return send(200, { items: s ? [{ snippet: { publishedAt: new Date(s.at).toISOString() } }] : [] }); }
       if (p === "/yt/subscriptions") {
-        const all = g.subs.filter((s) => s.isPublic).sort((a, b) => b.at - a.at).slice(0, 1000), from = Number(url.searchParams.get("pageToken") ?? 0);
+        const all = g.subs.filter((s) => s.isPublic && !g.hidden.includes(s.id)).sort((a, b) => b.at - a.at).slice(0, 1000), from = Number(url.searchParams.get("pageToken") ?? 0);
         return send(200, { nextPageToken: from + 50 < all.length ? String(from + 50) : undefined, items: all.slice(from, from + 50).map((s) => ({ snippet: { publishedAt: new Date(s.at).toISOString() }, subscriberSnippet: { title: s.name, channelId: s.id, thumbnails: { high: { url: "pic:" + s.name } } } })) });
       }
       if (p === "/yt/videos" && req.method === "GET") return send(200, { items: [g.video] });
