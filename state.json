@@ -18,9 +18,12 @@
  "quotaDay": "",
  "paused": false,
  "removing": false,
+ "asked": {},
+ "checks": 0,
  "owed": [],
  "files": {
   "sheet": "1Zx-nVwDrhSgFV_fw90szOvKzLLfof_nFBPub-MtPRCk",
   "folder": "1I58GFLKZColqV0isEo28rUSlIjKX7Vtf"
- }
+ },
+ "me": "UC1m-uzWXMoNYQND17OjeD7A"
 }
