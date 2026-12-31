@@ -1,0 +1,25 @@
+{
+ "videoId": "IdlmVtiagto",
+ "since": 1758835646428,
+ "line": [],
+ "seen": [
+  "UCHvIoOMYwwwk9V9rc7xhCJQ"
+ ],
+ "turns": 1,
+ "current": {
+  "id": "UCHvIoOMYwwwk9V9rc7xhCJQ",
+  "name": "Mike Tackett"
+ },
+ "day": "2026-12-31",
+ "today": 1,
+ "sweptOn": "2026-12-31",
+ "waitUntil": 0,
+ "quotaDay": "",
+ "paused": false,
+ "removing": false,
+ "owed": [],
+ "files": {
+  "sheet": "1Zx-nVwDrhSgFV_fw90szOvKzLLfof_nFBPub-MtPRCk",
+  "folder": "1I58GFLKZColqV0isEo28rUSlIjKX7Vtf"
+ }
+}
