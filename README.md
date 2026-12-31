@@ -32,7 +32,7 @@ Your channel also needs a verified phone number (youtube.com/verify) or YouTube 
 **config.json**
 
 - `videoId`: your video's link, or just the part after `v=`. Changing it starts a fresh line.
-- `design`: `latest`, `next` or `plain` (see below)
+- `design`: `crown`, `latest`, `next` or `plain` (see below)
 - `title`: put `{name}` in it to show their name too. Without it, the title stays the same and only the thumbnail changes.
 - `emptyTitle`: the title while nobody is up, for example right after you remove someone
 - `blockedWords`: English swearing and slurs are already blocked. Add anything else you don't want on your video.
@@ -47,11 +47,12 @@ After the first run, the log prints the sheet's link. Put it in your video's des
 
 ## Thumbnails
 
+- `crown`: "latest subscriber", an arrow and a gold crown on their picture
 - `latest`: "latest subscriber" with an arrow pointing at their picture
 - `next`: the same with "you're next"
 - `plain`: just the picture
 
-`npm run preview` draws all three into `preview/`. `npm run preview -- latest "any name" face.jpg` tries one. They live in `src/thumbnails.js`.
+`npm run preview` draws them all into `preview/`. `npm run preview -- latest "any name" face.jpg` tries one. They live in `src/thumbnails.js`.
 
 ## Buttons, from your phone too
 

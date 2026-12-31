@@ -161,7 +161,8 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
         await r.addTurn(state.files.sheet, t);
         state.owed.shift();
       }
-      await r.showLine(state.files.sheet, state.line);
+      const when = (place) => { const days = Math.floor((state.today + place) / config.perDay); return days < 1 ? "today" : days < 2 ? "tomorrow" : `in about ${days} days`; };
+      await r.showLine(state.files.sheet, state.line, when);
       log(`Sheet: https://docs.google.com/spreadsheets/d/${state.files.sheet}`);
     } catch (e) { log(`Records will catch up next time (${e.message}).`); }
   }
