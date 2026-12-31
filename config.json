@@ -1,0 +1,9 @@
+{
+  "videoId": "",
+  "title": "{name} is my latest subscriber",
+  "design": "hired",
+  "photo": "",
+  "face": { "x": 640, "y": 250, "r": 215 },
+  "blockedWords": [],
+  "perDay": 90
+}

@@ -1,0 +1,51 @@
+// Run once on your own computer: npm run connect
+// Signs you in to Google twice (channel, then sheet) and puts the results straight into GitHub secrets.
+import http from "node:http";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import readline from "node:readline/promises";
+import { spawnSync, spawn } from "node:child_process";
+
+const ask = readline.createInterface({ input: process.stdin, output: process.stdout });
+const id = (await ask.question("Client ID: ")).trim();
+const secret = (await ask.question("Client secret: ")).trim();
+ask.close();
+const saved = { GOOGLE_CLIENT_ID: id, GOOGLE_CLIENT_SECRET: secret };
+
+for (const [key, scope, what] of [
+  ["YOUTUBE_REFRESH_TOKEN", "https://www.googleapis.com/auth/youtube.force-ssl", "Pick the CHANNEL your video is on"],
+  ["SHEET_REFRESH_TOKEN", "https://www.googleapis.com/auth/drive.file", "Pick the Google account that should own the sheet"],
+]) saved[key] = await signIn(scope, what);
+
+const hasGh = spawnSync("gh", ["auth", "status"]).status === 0;
+if (hasGh && Object.entries(saved).every(([k, v]) => spawnSync("gh", ["secret", "set", k], { input: v }).status === 0)) {
+  console.log("\nDone. All four secrets are in GitHub.");
+} else {
+  fs.writeFileSync(".env.local", Object.entries(saved).map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });
+  console.log("\nCouldn't reach GitHub, so the four values are in .env.local. Add each one under Settings, Secrets and variables, Actions, then delete the file. Don't show it on camera.");
+}
+process.exit(0);
+
+function signIn(scope, what) {
+  return new Promise((resolve, reject) => {
+    const state = crypto.randomUUID(), verifier = crypto.randomBytes(48).toString("base64url");
+    const server = http.createServer(async (req, res) => {
+      const url = new URL(req.url, "http://127.0.0.1");
+      if (!url.searchParams.has("state")) return res.writeHead(404).end();
+      if (url.searchParams.get("state") !== state || !url.searchParams.get("code")) { res.end("That didn't work. Close this and run npm run connect again."); return reject(new Error("Sign-in was cancelled")); }
+      const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", body: new URLSearchParams({ client_id: id, client_secret: secret, code: url.searchParams.get("code"), code_verifier: verifier, grant_type: "authorization_code", redirect_uri: back }) });
+      const t = await r.json();
+      res.end(t.refresh_token ? "Connected. Go back to your terminal." : "Google said no. Check your terminal.");
+      server.close();
+      t.refresh_token ? resolve(t.refresh_token) : reject(new Error(t.error_description ?? "No long-lived sign-in came back"));
+    });
+    let back;
+    server.listen(0, "127.0.0.1", () => {
+      back = `http://127.0.0.1:${server.address().port}`;
+      const link = "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({ client_id: id, redirect_uri: back, response_type: "code", scope, state, access_type: "offline", prompt: "consent select_account", code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" });
+      console.log(`\n${what}:\n${link}\n`);
+      const [cmd, args] = process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", link]] : [process.platform === "darwin" ? "open" : "xdg-open", [link]];
+      spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+    });
+  });
+}

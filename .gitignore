@@ -1,0 +1,4 @@
+node_modules/
+preview/
+.env*
+client_secret*.json

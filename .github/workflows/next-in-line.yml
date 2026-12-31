@@ -1,0 +1,39 @@
+name: Next in line
+on:
+  schedule:
+    - cron: "7,37 * * * *" # twice an hour. If the repo is public, use "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      button:
+        description: What to do
+        type: choice
+        options: [run, remove-current, pause, resume]
+        default: run
+
+permissions:
+  contents: write
+concurrency:
+  group: next-in-line
+
+jobs:
+  go:
+    if: ${{ vars.LIVE == 'yes' }} # does nothing until you add a LIVE variable set to yes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm ci --no-audit --no-fund
+      - run: node src/run.js
+        env:
+          BUTTON: ${{ inputs.button }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          SHEET_REFRESH_TOKEN: ${{ secrets.SHEET_REFRESH_TOKEN }}
+      - name: Remember where the line is
+        if: always()
+        run: |
+          git add state.json 2>/dev/null || exit 0
+          git diff --cached --quiet && exit 0
+          git -c user.name="next in line" -c user.email="actions@users.noreply.github.com" commit -qm "Next in line"
+          git pull -q --rebase && git push -q
