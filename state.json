@@ -14,6 +14,7 @@
  "today": 1,
  "sweptOn": "2026-12-31",
  "waitUntil": 0,
+ "lastTurn": 0,
  "quotaDay": "",
  "paused": false,
  "removing": false,
