@@ -44,9 +44,9 @@ export function youtube(env, token) {
       if (!c) throw new Error("This Google account has no YouTube channel. Run npm run connect and pick your channel.");
       return { id: c.id, name: c.snippet.customUrl ? `${c.snippet.title}, ${c.snippet.customUrl}` : c.snippet.title, verified: c.status?.longUploadsStatus === "allowed" };
     },
-    async subscribers(pageToken) {
-      const d = await call(token, "GET", `${api}/subscriptions?part=snippet,subscriberSnippet&myRecentSubscribers=true&maxResults=50${pageToken ? `&pageToken=${pageToken}` : ""}`);
-      return { next: d.nextPageToken, people: (d.items ?? []).filter((i) => i.subscriberSnippet?.channelId).map((i) => {
+    async subscribers(pageToken, list = "myRecentSubscribers") {
+      const d = await call(token, "GET", `${api}/subscriptions?part=snippet,subscriberSnippet&${list}=true&maxResults=50${pageToken ? `&pageToken=${pageToken}` : ""}`);
+      return { next: d.nextPageToken, total: d.pageInfo?.totalResults, people: (d.items ?? []).filter((i) => i.subscriberSnippet?.channelId).map((i) => {
         const t = i.subscriberSnippet.thumbnails ?? {};
         return { id: i.subscriberSnippet.channelId, name: i.subscriberSnippet.title, avatar: (t.high ?? t.medium ?? t.default)?.url, at: Date.parse(i.snippet.publishedAt) };
       }) };

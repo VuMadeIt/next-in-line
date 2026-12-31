@@ -208,7 +208,11 @@ export async function check({ env, config, studio, log = console.log, fetchPictu
     },
     "Channel can use custom thumbnails": async () => { if (!me.verified) throw new Error("Your channel doesn't look phone verified. Do that at youtube.com/verify, then check again."); },
     "Title fits": async () => { if (!config.title?.trim() || config.title.length > 100) throw new Error("The title in config.json has to be 1 to 100 characters."); return makeTitle(config.title, "someone"); },
-    "Can see subscribers": async () => { first = (await yt.subscribers()).people[0]; if (!first) throw new Error("YouTube shows nobody with public subscriptions yet. Ask a friend to subscribe with theirs public."); return `newest is ${cleanName(first.name)}`; },
+    "Can see subscribers": async () => {
+      const recent = await yt.subscribers(), all = await yt.subscribers(undefined, "mySubscribers");
+      const day = (p) => new Date(p.at).toISOString().slice(0, 16).replace("T", " ");
+      log(`      recent list: ${recent.people.length} shown, newest ${recent.people[0] ? day(recent.people[0]) : "none"}. full list: ${all.people.length} shown of ${all.total ?? "?"}, newest ${all.people.length ? day(all.people.toSorted((a, b) => b.at - a.at)[0]) : "none"}`);
+      first = recent.people[0]; if (!first) throw new Error("YouTube shows nobody with public subscriptions yet. Ask a friend to subscribe with theirs public."); return `newest is ${cleanName(first.name)}`; },
     "Can draw their thumbnail": async () => {
       const s = await studio();
       let note = "picture passed the safety check", avatar;
