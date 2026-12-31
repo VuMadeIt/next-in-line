@@ -19,7 +19,7 @@ jobs:
   go:
     if: ${{ vars.LIVE == 'yes' || inputs.button == 'check' }} # only "check" works until you add a LIVE variable set to yes
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v5
       - run: npm ci --no-audit --no-fund

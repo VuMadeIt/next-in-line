@@ -22,6 +22,7 @@ export async function openStudio() {
   const browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: "chrome" }), args: ["--disable-3d-apis"] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const fonts = fontCss();
+  let judge;
 
   async function shoot(css, body, full, world = "") {
     css = css.replaceAll('"Noto Sans JP"', '"Noto Sans JP","Noto Sans KR","Noto Sans SC","Noto Sans Arabic","Noto Sans Devanagari","Noto Sans","Noto Color Emoji"');
@@ -50,25 +51,28 @@ export async function openStudio() {
     receipt: (r) => shoot(receipt.css, receipt.html({ ...r, name: esc(r.name), title: esc(r.title) }), true, `<link rel="stylesheet" href="${WORLD}">`),
 
     // Is this profile picture safe to put on a public thumbnail?
-    // It gets its own tab, so if the check ever hangs it can't freeze the drawing.
+    // It gets its own tab, so if the check ever hangs it can't freeze the drawing. The tab stays open for the next picture.
     async looksSafe(avatar) {
-      const tab = await browser.newPage();
       let timer;
       const tooLong = new Promise((_, no) => { timer = setTimeout(no, 25000, new Error("picture check took too long")); });
       const checking = (async () => {
-        await tab.setContent(`<img id="a">`);
-        for (const f of ["nsfw-model.min.js", "nsfw-weights.min.js", "nsfwjs.min.js"]) await tab.addScriptTag({ content: read("vendor/" + f).toString() });
-        return tab.evaluate(async (src) => {
-          const img = document.getElementById("a"); img.src = src; await img.decode();
-          const model = await nsfwjs.load("MobileNetV2");
-          return Object.fromEntries((await model.classify(img)).map((x) => [x.className, x.probability]));
+        if (!judge) {
+          judge = await browser.newPage();
+          await judge.setContent("<p>");
+          for (const f of ["nsfw-model.min.js", "nsfw-weights.min.js", "nsfwjs.min.js"]) await judge.addScriptTag({ content: read("vendor/" + f).toString() });
+          await judge.evaluate(async () => { window.model = await nsfwjs.load("MobileNetV2"); });
+        }
+        return judge.evaluate(async (src) => {
+          const img = new Image(); img.src = src; await img.decode();
+          return Object.fromEntries((await window.model.classify(img)).map((x) => [x.className, x.probability]));
         }, avatar);
       })();
       checking.catch(() => {});
       try {
         const scores = await Promise.race([checking, tooLong]); // any failure here means we use their initial
         return { ok: scores.Porn + scores.Hentai < 0.25 && scores.Sexy < 0.6, scores };
-      } finally { clearTimeout(timer); tab.close().catch(() => {}); }
+      } catch (e) { judge?.close().catch(() => {}); judge = null; throw e; }
+      finally { clearTimeout(timer); }
     },
     close: () => browser.close(),
   };

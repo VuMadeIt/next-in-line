@@ -49,7 +49,7 @@ test("unsafe picture becomes an initial, rude names and adverts are skipped", as
 test("the sheet gets a row, a picture and the line, and names can't be formulas", async () => {
   g.subscribe("=1+1", NOON - MIN); await go(NOON);
   assert.equal(g.turns[0][1], "=1+1"); assert.equal(g.turns[0][3], 1234567); assert.match(g.turns[0][4], /HYPERLINK\("https:\/\/drive/); assert.deepEqual(g.shared, ["SHEET", "FOLDER"]);
-  g.subscribe("b", NOON + MIN); g.subscribe("c", NOON + 2 * MIN); await go(NOON + 30 * MIN); assert.deepEqual(g.line, [["Place", "Name", "Your turn is"], [1, "c", "today"]]);
+  g.subscribe("b", NOON + MIN); g.subscribe("c", NOON + 2 * MIN); await go(NOON + 30 * MIN); assert.equal(g.line[0][3], "Your picture"); assert.deepEqual(g.line[1].slice(0, 3), [1, "c", "today"]); assert.match(g.line[1][3], /HYPERLINK/);
 });
 test("Drive being down doesn't stop the video, and records catch up", async () => {
   g.driveDown = true; g.subscribe("a", NOON - MIN); await go(NOON); assert.equal(title(), "a is my latest subscriber"); assert.equal(g.turns.length, 0);
@@ -144,6 +144,12 @@ test("a title without {name} is set once, and every turn still changes the thumb
   for (const [i, n] of ["b", "c"].entries()) { g.subscribe(n, NOON + (i * 15 + 1) * MIN); await go(NOON + (i + 1) * 15 * MIN); }
   assert.equal(g.thumbs.length, 3); assert.equal(g.calls.filter((c) => c === "PUT /yt/videos").length, 1);
   press("remove-current", state); await go(NOON + 60 * MIN); assert.equal(title(), "This thumbnail changes"); assert.equal(g.thumbs.length, 4);
+});
+test("everyone waiting gets a picture right away, once, and slow days carry over to the next run", async () => {
+  g.subscribe("first", NOON - MIN); await go(NOON); for (let i = 0; i < 30; i++) g.subscribe("q" + i, NOON + MIN + i);
+  config.pictureSeconds = 0; await go(NOON + 15 * MIN); const some = state.line.filter((p) => p.card).length; assert.ok(some < 29); assert.equal(g.line.at(-1)[3], "being made");
+  config.pictureSeconds = 60; await go(NOON + 30 * MIN); assert.ok(state.line.every((p) => p.card)); const n = g.pictures.length;
+  await go(NOON + 45 * MIN); assert.equal(g.pictures.length, n + 1); // only the new turn's own picture
 });
 test("names: long, invisible and tricky ones", () => {
   assert.ok(makeTitle(config.title, "👩‍👩‍👧‍👦".repeat(30)).length <= 100); assert.equal(cleanName(" <b>Max\u202E\n Power "), "bMax Power"); assert.equal(makeTitle("{name}!", "$&"), "$&!"); assert.equal(isRude("Discover", ["poop"]), false);

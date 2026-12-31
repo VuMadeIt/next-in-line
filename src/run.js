@@ -151,7 +151,7 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
 
   // The sheet is a bonus. If Google Drive has a bad day, the video still updates and the records catch up next time.
   async function keepRecords() {
-    if (!env.SHEET_REFRESH_TOKEN || (!state.owed.length && !joined)) return;
+    if (!env.SHEET_REFRESH_TOKEN || (!state.owed.length && !joined && !state.line.some((p) => !p.card))) return;
     try {
       const r = records(env, await signIn(env, env.SHEET_REFRESH_TOKEN));
       state.files ??= await r.create();
@@ -160,6 +160,16 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
           await (await studio()).receipt({ ...t, thumb: `data:image/jpeg;base64,${t.thumb}`, views: t.views.toLocaleString("en-CA") }));
         await r.addTurn(state.files.sheet, t);
         state.owed.shift();
+      }
+      // Everyone waiting gets their picture early, so they can share it long before their turn. As many as fit in two minutes.
+      const start = Date.now();
+      for (const [i, p] of state.line.entries()) {
+        if (p.card) continue;
+        if (Date.now() - start > (config.pictureSeconds ?? 120) * 1000) break;
+        const s = await studio(), number = state.turns + i + 1;
+        const thumb = await s.thumbnail(config.design, { ...p, avatar: await safePicture(p), number });
+        p.card = await r.savePicture(state.files.folder, `early-${String(number).padStart(5, "0")}.jpg`,
+          await s.receipt({ number, name: p.name, title: makeTitle(config.title, p.name), thumb: `data:image/jpeg;base64,${Buffer.from(thumb).toString("base64")}` }));
       }
       const when = (place) => { const days = Math.floor((state.today + place) / config.perDay); return days < 1 ? "today" : days < 2 ? "tomorrow" : `in about ${days} days`; };
       await r.showLine(state.files.sheet, state.line, when);
