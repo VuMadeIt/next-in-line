@@ -15,7 +15,7 @@ Each turn:
 
 1. Make a project. Turn on **YouTube Data API v3**, **Google Sheets API** and **Google Drive API**.
 2. Set up the OAuth consent screen as **External** and set it to **In production**. On "Testing" your sign-in dies after 7 days.
-3. Create an OAuth client, type **Desktop app**. Keep the client ID and secret handy.
+3. Create an OAuth client, type **Desktop app**. Press **Download JSON** and leave it in Downloads. `connect` finds it there if your project's id starts with `next-in-line`, and otherwise asks you to paste the ID and secret. Delete the file afterwards.
 
 **Your computer** (needs Node.js and the GitHub CLI, signed in)
 

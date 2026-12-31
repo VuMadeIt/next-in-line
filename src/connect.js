@@ -3,13 +3,12 @@
 import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import readline from "node:readline/promises";
 import { spawnSync, spawn } from "node:child_process";
 
-const ask = readline.createInterface({ input: process.stdin, output: process.stdout });
-const id = (await ask.question("Client ID: ")).trim();
-const secret = (await ask.question("Client secret: ")).trim();
-ask.close();
+const { id, secret } = keyFile() ?? await typed();
 const saved = { GOOGLE_CLIENT_ID: id, GOOGLE_CLIENT_SECRET: secret };
 
 for (const [key, scope, what] of [
@@ -54,4 +53,25 @@ function signIn(scope, what) {
       spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
     });
   });
+}
+
+// The key you downloaded from Google Cloud: the newest client_secret file here or in Downloads.
+function keyFile() {
+  const found = [".", path.join(os.homedir(), "Downloads")].flatMap((dir) => {
+    try { return fs.readdirSync(dir).filter((f) => /^client_secret.*\.json$/i.test(f)).map((f) => path.join(dir, f)); } catch { return []; }
+  }).map((f) => ({ f, at: fs.statSync(f).mtimeMs })).sort((x, y) => y.at - x.at);
+  for (const { f } of found) {
+    try {
+      const { installed } = JSON.parse(fs.readFileSync(f, "utf8"));
+      if (installed?.client_id && installed.client_secret && /^next-in-line/.test(installed.project_id ?? "")) { console.log(`Using the key in ${f}. Delete that file once this is done.`); return { id: installed.client_id, secret: installed.client_secret }; }
+    } catch { /* not a key file */ }
+  }
+}
+
+async function typed() {
+  const ask = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const id = (await ask.question("Client ID: ")).trim();
+  const secret = (await ask.question("Client secret: ")).trim();
+  ask.close();
+  return { id, secret };
 }
