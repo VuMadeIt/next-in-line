@@ -24,7 +24,7 @@ const crown = (x, y, scale) => {
 <g transform="translate(${x} ${y}) scale(${scale})" stroke-linejoin="round" filter="url(#drop)">
 <g fill="#c56b00" stroke="#a65c00" stroke-width="5"><path d="M-205-70L-168-238-120-70zM120-70L168-238 205-70zM-60-70L0-250 60-70z"/></g>${ball(-168, -244, 19)}${ball(168, -244, 19)}
 <g stroke="#a65c00" stroke-width="9"><path d="M-262-70L-306-258-150-130-100-318 0-140 100-318 150-130 306-258 262-70z" fill="url(#gold)"/></g>
-${spike(-262, -306, -258, -150)}${spike(-150, -100, -318, 0)}${spike(0, 100, -318, 150)}${spike(150, 306, -258, 262)}
+<clipPath id="inside"><path d="M-262-70L-306-258-150-130-100-318 0-140 100-318 150-130 306-258 262-70z"/></clipPath><g clip-path="url(#inside)">${spike(-262, -306, -258, -150)}${spike(-150, -100, -318, 0)}${spike(0, 100, -318, 150)}${spike(150, 306, -258, 262)}</g>
 <path d="M-262-70L-306-258-150-130-100-318 0-140 100-318 150-130 306-258 262-70" fill="none" stroke="#a65c00" stroke-width="7"/>
 <path d="M-268-92Q0-36 268-92L256 0Q0 52-256 0z" fill="url(#band)" stroke="#a65c00" stroke-width="8"/>
 <path d="M-262-82Q0-28 262-82L260-68Q0-14-260-68z" fill="#fff4b8" opacity=".85"/><path d="M-256-14Q0 36 256-14L255-2Q0 48-255-2z" fill="#b95f00" opacity=".55"/>
@@ -45,5 +45,5 @@ export const receipt = {
   css: `.re{width:1280px;background:#fff;color:#121212;font-family:"Figtree","Noto Sans JP",sans-serif;padding:44px;box-sizing:border-box}
 .re img{display:block;width:1192px;height:670px}.re h1{font-size:50px;line-height:1.15;margin:30px 0 8px;letter-spacing:-.02em;overflow-wrap:anywhere}
 .re p{margin:0;font-size:30px;line-height:1.45;color:#4d4d4d}.re .b{margin-top:26px;padding-top:22px;border-top:3px solid #121212;color:#121212}`,
-  html: (r) => `<div class="re"><img src="${r.thumb}" alt=""><h1>${r.title}</h1><p>${r.views} views at the time</p><p class="b">You were number ${r.number} in line. This video was yours from ${r.from}.</p></div>`,
+  html: (r) => `<div class="re"><img src="${r.thumb}" alt=""><h1>${r.title}</h1><p>${r.views} views at the time</p><p class="b">${r.name}, you were number ${r.number} in line. Your turn started ${r.from.replace(/\.$/, "")}.</p></div>`,
 };
