@@ -1,6 +1,6 @@
 {
-  "videoId": "",
-  "title": "{name} is my latest subscriber",
+  "videoId": "https://youtu.be/IdlmVtiagto",
+  "title": "This thumbnail changes for each subscriber I get...",
   "emptyTitle": "You could be my latest subscriber",
   "design": "latest",
   "blockedWords": [],

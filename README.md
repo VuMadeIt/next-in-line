@@ -4,7 +4,7 @@ Your video's title and thumbnail show one subscriber at a time. Everyone who sub
 
 Each turn:
 
-1. The title becomes "{name} is my latest subscriber".
+1. If the title in `config.json` has `{name}` in it, it becomes their name.
 2. The thumbnail becomes their profile picture in a circle, with "latest subscriber" and an arrow.
 3. A picture of how the video looked, with the view count, is saved to Google Drive.
 4. A row with their name goes in a public Google Sheet, so they can search for themselves.
@@ -33,7 +33,7 @@ Your channel also needs a verified phone number (youtube.com/verify) or YouTube 
 
 - `videoId`: your video's link, or just the part after `v=`. Changing it starts a fresh line.
 - `design`: `latest`, `next` or `plain` (see below)
-- `title`: keep `{name}` in it
+- `title`: put `{name}` in it to show their name too. Without it, the title stays the same and only the thumbnail changes.
 - `emptyTitle`: the title while nobody is up, for example right after you remove someone
 - `blockedWords`: English swearing and slurs are already blocked. Add anything else you don't want on your video.
 

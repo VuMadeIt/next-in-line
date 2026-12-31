@@ -91,8 +91,8 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
   // Someone was removed. First get their name and picture off the video, then let the line carry on.
   async function cover(yt) {
     const old = await yt.video(config.videoId);
-    await yt.retitle(config.videoId, old.snippet, config.emptyTitle ?? "You could be my latest subscriber");
-    log("Took their name off the video.");
+    const title = config.title.includes("{name}") ? config.emptyTitle ?? "You could be my latest subscriber" : config.title;
+    if (old.snippet.title !== title) { await yt.retitle(config.videoId, old.snippet, title); log("Took their name off the video."); }
     const { letterAvatar } = await import("./render.js");
     try {
       await yt.thumbnail(config.videoId, await (await studio()).thumbnail(config.design, { name: "", avatar: letterAvatar(""), number: 0 }));
@@ -120,7 +120,7 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
       log("YouTube says too many thumbnails lately. Waiting two hours.");
       return true;
     }
-    try { await yt.retitle(config.videoId, old.snippet, title); }
+    try { if (old.snippet.title !== title) await yt.retitle(config.videoId, old.snippet, title); } // a title without {name} is only set once
     catch (e) {
       if (!badTitle(e)) throw e;
       state.line.shift(); // one odd name can't be allowed to hold up everyone behind it
@@ -134,7 +134,7 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
     state.current = { id: person.id, name: person.name };
     if (env.SHEET_REFRESH_TOKEN && state.owed.length < 20) state.owed.push({ number, name: person.name, title, from: clock(now), views: Number(old.statistics?.viewCount ?? 0), thumb: Buffer.from(thumb).toString("base64") });
     save(); // so a crash after this point can't give them a second turn
-    log(`Turn ${number}: ${title}`);
+    log(`Turn ${number}: ${person.name}`);
     return true;
   }
 
@@ -186,7 +186,7 @@ export async function check({ env, config, studio, log = console.log, fetchPictu
       return `"${v.snippet.title}", ${v.statistics?.viewCount ?? 0} views`;
     },
     "Channel can use custom thumbnails": async () => { if (!me.verified) throw new Error("Your channel doesn't look phone verified. Do that at youtube.com/verify, then check again."); },
-    "Title fits": async () => { if (!config.title?.includes("{name}")) throw new Error("The title in config.json needs {name} in it."); return makeTitle(config.title, "someone"); },
+    "Title fits": async () => { if (!config.title?.trim() || config.title.length > 100) throw new Error("The title in config.json has to be 1 to 100 characters."); return makeTitle(config.title, "someone"); },
     "Can see subscribers": async () => { first = (await yt.subscribers()).people[0]; if (!first) throw new Error("YouTube shows nobody with public subscriptions yet. Ask a friend to subscribe with theirs public."); return `newest is ${cleanName(first.name)}`; },
     "Can draw their thumbnail": async () => {
       const s = await studio();

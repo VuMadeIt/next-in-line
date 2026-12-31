@@ -139,6 +139,12 @@ test("name filter: catches swears, leaves real names alone", () => {
   for (const n of ["F U C K", "sh1thead", "f\u00fcck", "t.me/x", "buy.com"]) assert.ok(isRude(cleanName(n), []), n);
   for (const n of ["Dickson Lee", "Scunthorpe FC", "Nazir", "Fukuda", "Bich Ngoc", "Phuc Nguyen", "Pakistan Cricket", "Cassie", "big tuna", "J. K. Lee"]) assert.ok(!isRude(cleanName(n), []), n);
 });
+test("a title without {name} is set once, and every turn still changes the thumbnail", async () => {
+  config.title = "This thumbnail changes"; g.subscribe("a", NOON - MIN); await go(NOON); assert.equal(title(), "This thumbnail changes");
+  for (const [i, n] of ["b", "c"].entries()) { g.subscribe(n, NOON + (i * 15 + 1) * MIN); await go(NOON + (i + 1) * 15 * MIN); }
+  assert.equal(g.thumbs.length, 3); assert.equal(g.calls.filter((c) => c === "PUT /yt/videos").length, 1);
+  press("remove-current", state); await go(NOON + 60 * MIN); assert.equal(title(), "This thumbnail changes"); assert.equal(g.thumbs.length, 4);
+});
 test("names: long, invisible and tricky ones", () => {
   assert.ok(makeTitle(config.title, "👩‍👩‍👧‍👦".repeat(30)).length <= 100); assert.equal(cleanName(" <b>Max\u202E\n Power "), "bMax Power"); assert.equal(makeTitle("{name}!", "$&"), "$&!"); assert.equal(isRude("Discover", ["poop"]), false);
 });
