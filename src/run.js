@@ -180,6 +180,7 @@ export async function check({ env, config, studio, log = console.log, fetchPictu
   const steps = {
     "YouTube sign-in works": async () => { yt = youtube(env, await signIn(env, env.YOUTUBE_REFRESH_TOKEN)); me = await yt.channel(); return `signed in as "${me.name}"`; },
     "Found your video": async () => {
+      if (!config.videoId) throw new Error("No video in config.json yet.");
       const v = await yt.video(config.videoId);
       if (v.snippet.channelId !== me.id) throw new Error(`"${v.snippet.title}" belongs to "${v.snippet.channelTitle}", but you signed in as "${me.name}". Run npm run connect and pick the other channel.`);
       return `"${v.snippet.title}", ${v.statistics?.viewCount ?? 0} views`;
@@ -215,14 +216,15 @@ export function press(button, state) {
 
 if (process.argv[1]?.endsWith("run.js")) {
   const config = JSON.parse(fs.readFileSync("config.json"));
-  config.videoId = videoIdFrom(config.videoId);
   let open;
   const studio = async () => (open ??= await (await import("./render.js")).openStudio());
   if (process.env.BUTTON === "check") {
+    try { config.videoId = videoIdFrom(config.videoId); } catch { config.videoId = ""; } // check says so itself
     const good = await check({ env: process.env, config, studio });
     await open?.close();
     process.exit(good ? 0 : 1);
   }
+  config.videoId = videoIdFrom(config.videoId);
   const state = { ...newState(), ...(fs.existsSync("state.json") && JSON.parse(fs.readFileSync("state.json"))) };
   const save = () => { fs.writeFileSync("state.json.new", JSON.stringify(state, null, 1) + "\n"); fs.renameSync("state.json.new", "state.json"); };
   press(process.env.BUTTON, state);

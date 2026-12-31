@@ -128,6 +128,7 @@ test("check: finds every kind of problem and never changes anything", async () =
   g.subscribe("a", NOON); assert.equal(await look(), true);
   g.video.snippet.channelId = "SOMEONE"; assert.equal(await look(), false); assert.match(log.join("\n"), /belongs to/); g.video.snippet.channelId = "ME";
   g.channel.status.longUploadsStatus = "eligible"; assert.equal(await look(), false); assert.match(log.join("\n"), /phone verified/); g.channel.status.longUploadsStatus = "allowed";
+  config.videoId = ""; assert.equal(await look(), false); assert.match(log.join("\n"), /No video in config/); assert.match(log.join("\n"), /OK {4}Can see subscribers/);
   assert.equal(JSON.stringify(g.video.snippet), pre); assert.equal(g.thumbs.length, 0); assert.ok(!g.calls.some((c) => c.startsWith("PUT")));
 });
 test("video links and ids both work, junk doesn't", () => {
