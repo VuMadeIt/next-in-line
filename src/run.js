@@ -7,7 +7,7 @@ const HOUR = 3600e3;
 const pacificDay = (now) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(now); // when YouTube's allowance resets
 const clock = (now) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", dateStyle: "medium", timeStyle: "short" }).format(now);
 
-export const newState = () => ({ videoId: "", since: null, line: [], seen: [], turns: 0, current: null, day: "", today: 0, sweptOn: "", waitUntil: 0, quotaDay: "", paused: false, removing: false, owed: [], files: null });
+export const newState = () => ({ videoId: "", since: null, line: [], seen: [], turns: 0, current: null, day: "", today: 0, sweptOn: "", waitUntil: 0, lastTurn: 0, quotaDay: "", paused: false, removing: false, owed: [], files: null });
 
 // Accepts a video id or any kind of YouTube link.
 export function videoIdFrom(text) {
@@ -58,7 +58,7 @@ export async function joinTheLine(yt, state, config, now, log = () => {}) {
   return joined;
 }
 
-export async function run({ env, config, state, studio, now = Date.now(), log = console.log, fetchPicture = getPicture, save = () => {} }) {
+export async function run({ env, config, state, studio, now = Date.now(), rightNow = false, log = console.log, fetchPicture = getPicture, save = () => {} }) {
   if (state.videoId && state.videoId !== config.videoId) { // a different video starts its own line
     log("New video, so the line starts fresh.");
     Object.assign(state, newState());
@@ -69,6 +69,9 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
   if (state.quotaDay === day) return log("YouTube's daily allowance is used up. The line carries on after midnight Pacific time.");
   if (state.day !== day) Object.assign(state, { day, today: 0 });
 
+  // A turn costs about 50 of YouTube's 10,000 daily units, or 100 if the title changes too.
+  const perDay = Math.min(config.perDay ?? 180, config.title.includes("{name}") ? 90 : 180);
+  const each = (config.minutesEach ?? 8) * 60e3;
   let joined = 0;
   try {
     const yt = youtube(env, await signIn(env, env.YOUTUBE_REFRESH_TOKEN));
@@ -79,7 +82,8 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
     if (state.paused) log("Paused.");
     else if (!state.line.length) log("Nobody is waiting.");
     else if (now < state.waitUntil) log("YouTube asked us to slow down with thumbnails. Trying again later.");
-    else if (state.today >= config.perDay) log("Used up today's turns. The line carries on tomorrow.");
+    else if (!rightNow && now - state.lastTurn < each - 20e3) log(`${state.current?.name ?? "Someone"} still has ${Math.ceil((each - now + state.lastTurn) / 60e3)} minutes.`);
+    else if (state.today >= perDay) log("Used up today's turns. The line carries on tomorrow.");
     else for (let n = 0; n < 5 && state.line.length; n++) if (await giveTurn(yt, state.line[0])) break;
   } catch (e) {
     if (!outOfUnits(e)) throw e;
@@ -101,6 +105,7 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
       return log("YouTube won't take a new thumbnail yet, so their picture is still up. Trying again every run. To fix it now, change the thumbnail in YouTube Studio.");
     }
     state.removing = false;
+    state.lastTurn = 0; // the next person doesn't have to wait
     save();
     log("Took their picture off the video.");
   }
@@ -131,6 +136,7 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
     state.line.shift();
     state.turns = number;
     state.today++;
+    state.lastTurn = now;
     state.current = { id: person.id, name: person.name };
     if (env.SHEET_REFRESH_TOKEN && state.owed.length < 20) state.owed.push({ number, name: person.name, title, from: clock(now), views: Number(old.statistics?.viewCount ?? 0), thumb: Buffer.from(thumb).toString("base64") });
     save(); // so a crash after this point can't give them a second turn
@@ -171,7 +177,11 @@ export async function run({ env, config, state, studio, now = Date.now(), log = 
         p.card = await r.savePicture(state.files.folder, `early-${String(number).padStart(5, "0")}.jpg`,
           await s.receipt({ number, name: p.name, title: makeTitle(config.title, p.name), thumb: `data:image/jpeg;base64,${Buffer.from(thumb).toString("base64")}` }));
       }
-      const when = (place) => { const days = Math.floor((state.today + place) / config.perDay); return days < 1 ? "today" : days < 2 ? "tomorrow" : `in about ${days} days`; };
+      const when = (place) => { // a guess, rounded to 10 minutes
+        const gap = Math.max(each, 24 * HOUR / perDay), at = Math.ceil((Math.max(state.lastTurn, now - each) + (place + 1) * gap) / 600e3) * 600e3;
+        const show = (o) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", ...o }).format(at);
+        return at - now < 36 * HOUR ? `around ${show({ weekday: "short", hour: "numeric", minute: "2-digit" })}` : `around ${show({ month: "short", day: "numeric" })}`;
+      };
       await r.showLine(state.files.sheet, state.line, when);
       log(`Sheet: https://docs.google.com/spreadsheets/d/${state.files.sheet}`);
     } catch (e) { log(`Records will catch up next time (${e.message}).`); }
@@ -239,7 +249,7 @@ if (process.argv[1]?.endsWith("run.js")) {
   const state = { ...newState(), ...(fs.existsSync("state.json") && JSON.parse(fs.readFileSync("state.json"))) };
   const save = () => { fs.writeFileSync("state.json.new", JSON.stringify(state, null, 1) + "\n"); fs.renameSync("state.json.new", "state.json"); };
   press(process.env.BUTTON, state);
-  try { await run({ env: process.env, config, state, studio, save }); }
+  try { await run({ env: process.env, config, state, studio, save, rightNow: process.env.BUTTON === "run" }); }
   catch (e) { console.error(`Stopped: ${e.message}`); process.exitCode = 1; }
   finally { save(); await open?.close().catch(() => {}); }
 }

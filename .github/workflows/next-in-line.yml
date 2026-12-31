@@ -14,32 +14,21 @@ permissions:
   contents: write
 concurrency:
   group: next-in-line
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }} # a button you press doesn't wait. Everything is saved after each turn, so stopping is safe
 
 jobs:
   go:
     if: ${{ vars.LIVE == 'yes' || inputs.button == 'check' }} # only "check" works until you add a LIVE variable set to yes
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v5
       - run: npm ci --no-audit --no-fund
-      - run: node src/run.js
+      - name: Take turns
         env:
           BUTTON: ${{ inputs.button }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           SHEET_REFRESH_TOKEN: ${{ secrets.SHEET_REFRESH_TOKEN }}
-      - name: Remember where the line is
-        if: always()
-        run: |
-          git add state.json 2>/dev/null || exit 0
-          git diff --cached --quiet && exit 0
-          git -c user.name="next in line" -c user.email="actions@users.noreply.github.com" commit -qm "Next in line"
-          # If you pushed something at the same moment, try again on top of it. Losing this would give someone a second turn.
-          for try in 1 2 3 4 5; do
-            git pull -q --rebase -X theirs && git push -q && exit 0
-            git rebase --abort 2>/dev/null || true
-            sleep $((try * 3))
-          done
-          echo "Couldn't save the line to the repo." && exit 1
+        run: bash src/turns.sh

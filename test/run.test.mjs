@@ -49,7 +49,7 @@ test("unsafe picture becomes an initial, rude names and adverts are skipped", as
 test("the sheet gets a row, a picture and the line, and names can't be formulas", async () => {
   g.subscribe("=1+1", NOON - MIN); await go(NOON);
   assert.equal(g.turns[0][1], "=1+1"); assert.equal(g.turns[0][3], 1234567); assert.match(g.turns[0][4], /HYPERLINK\("https:\/\/drive/); assert.deepEqual(g.shared, ["SHEET", "FOLDER"]);
-  g.subscribe("b", NOON + MIN); g.subscribe("c", NOON + 2 * MIN); await go(NOON + 30 * MIN); assert.equal(g.line[0][3], "Your picture"); assert.deepEqual(g.line[1].slice(0, 3), [1, "c", "today"]); assert.match(g.line[1][3], /HYPERLINK/);
+  g.subscribe("b", NOON + MIN); g.subscribe("c", NOON + 2 * MIN); await go(NOON + 30 * MIN); assert.equal(g.line[0][3], "Your picture"); assert.deepEqual(g.line[1].slice(0, 2), [1, "c"]); assert.match(g.line[1][2], /^around Mon.* 3:50/); assert.match(g.line[1][3], /HYPERLINK/);
 });
 test("Drive being down doesn't stop the video, and records catch up", async () => {
   g.driveDown = true; g.subscribe("a", NOON - MIN); await go(NOON); assert.equal(title(), "a is my latest subscriber"); assert.equal(g.turns.length, 0);
@@ -150,6 +150,16 @@ test("everyone waiting gets a picture right away, once, and slow days carry over
   config.pictureSeconds = 0; await go(NOON + 15 * MIN); const some = state.line.filter((p) => p.card).length; assert.ok(some < 29); assert.equal(g.line.at(-1)[3], "being made");
   config.pictureSeconds = 60; await go(NOON + 30 * MIN); assert.ok(state.line.every((p) => p.card)); const n = g.pictures.length;
   await go(NOON + 45 * MIN); assert.equal(g.pictures.length, n + 1); // only the new turn's own picture
+});
+test("everyone gets their full 8 minutes, unless you press the button", async () => {
+  g.subscribe("a", NOON - MIN); await go(NOON); g.subscribe("b", NOON + MIN); config.title = "fixed";
+  await go(NOON + 5 * MIN); assert.equal(state.turns, 1); assert.match(log.join(), /a still has 3 minutes/);
+  await go(NOON + 8 * MIN); assert.equal(state.turns, 2); g.subscribe("c", NOON + 9 * MIN); await go(NOON + 10 * MIN, { rightNow: true }); assert.equal(state.turns, 3);
+});
+test("a full day at 8 minutes each fits inside YouTube's 10,000", async () => {
+  const start = Date.parse("2026-12-28T08:00:00Z"); config.title = "fixed"; config.perDay = 180; g.subscribe("first", start - MIN);
+  for (let m = 0; m < 1440; m += 8) { for (let i = 0; i < 5; i++) g.subscribe(`d${m}-${i}`, start + m * MIN - i * 1000); await go(start + m * MIN); }
+  console.log(`      ${state.today} turns, ${g.units} units, ${state.line.length} waiting`); assert.equal(state.today, 180); assert.ok(g.units < 10000);
 });
 test("names: long, invisible and tricky ones", () => {
   assert.ok(makeTitle(config.title, "👩‍👩‍👧‍👦".repeat(30)).length <= 100); assert.equal(cleanName(" <b>Max\u202E\n Power "), "bMax Power"); assert.equal(makeTitle("{name}!", "$&"), "$&!"); assert.equal(isRude("Discover", ["poop"]), false);

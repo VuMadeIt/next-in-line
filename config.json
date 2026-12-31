@@ -4,5 +4,6 @@
   "emptyTitle": "You could be my latest subscriber",
   "design": "crown",
   "blockedWords": [],
-  "perDay": 90
+  "perDay": 180,
+  "minutesEach": 8
 }

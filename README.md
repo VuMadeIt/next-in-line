@@ -36,6 +36,7 @@ Your channel also needs a verified phone number (youtube.com/verify) or YouTube 
 - `design`: `crown`, `latest`, `next` or `plain` (see below)
 - `title`: put `{name}` in it to show their name too. Without it, the title stays the same and only the thumbnail changes.
 - `emptyTitle`: the title while nobody is up, for example right after you remove someone
+- `minutesEach`: how long each person stays up
 - `blockedWords`: English swearing and slurs are already blocked. Add anything else you don't want on your video.
 
 **Check it.** Commit and push. In the repo: Actions, Next in line, Run workflow, **check**. It signs in, finds your video, finds your newest public subscriber and draws their thumbnail, without changing anything. Every line should say OK.
@@ -67,7 +68,7 @@ GitHub app, Actions, Next in line, Run workflow:
 ## Limits
 
 - YouTube only shows people whose subscriptions are public. The default is private. Someone who changes the setting later still gets in line within a day.
-- A turn costs about 101 of YouTube's 10,000 daily units, so 90 turns a day is the ceiling.
+- A turn costs about 101 of YouTube's 10,000 daily units, so 90 turns a day is the ceiling. With a title that stays the same it's about 51, so 180 turns a day: one every 8 minutes, all day.
 - If YouTube's daily allowance runs out, it waits for the next day. Use a Google Cloud project that nothing else uses, because the allowance is shared by everything in the project.
 - The repo is meant to be public, because GitHub then runs it free every 15 minutes. Your secrets stay hidden, but anyone can see the code and `state.json` (the line).
 - If you make it private, change the cron line in `.github/workflows/next-in-line.yml` to `7,37 * * * *`. That's 48 turns a day inside GitHub's free time, as long as each run takes under a minute.
