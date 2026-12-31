@@ -7,11 +7,24 @@ const HOUR = 3600e3;
 const pacificDay = (now) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(now); // when YouTube's allowance resets
 const clock = (now) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", dateStyle: "medium", timeStyle: "short" }).format(now);
 
-export const newState = () => ({ since: null, line: [], seen: [], blocked: [], turns: 0, current: null, before: [], day: "", today: 0, sweptOn: "", waitUntil: 0, paused: false, owed: [], files: null });
+export const newState = () => ({ videoId: "", since: null, line: [], seen: [], turns: 0, current: null, day: "", today: 0, sweptOn: "", waitUntil: 0, quotaDay: "", paused: false, removing: false, owed: [], files: null });
+
+// Accepts a video id or any kind of YouTube link.
+export function videoIdFrom(text) {
+  const t = String(text ?? "").trim();
+  const id = t.match(/(?:v=|youtu\.be\/|\/shorts\/|\/live\/|\/embed\/|\/video\/)([\w-]{11})/)?.[1] ?? t;
+  if (!/^[\w-]{11}$/.test(id)) throw new Error("Put your video's id in config.json first. It's the 11 characters after v= in the link.");
+  return id;
+}
+
+const outOfUnits = (e) => ["quotaExceeded", "dailyLimitExceeded"].includes(e.reason);
+const slowDown = (e) => e.status === 429 || ["uploadRateLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded"].includes(e.reason);
+const badTitle = (e) => e.status === 400 && /title/i.test(`${e.reason} ${e.message}`);
 
 // Everybody new goes to the back of the line, in the order they subscribed.
-export async function joinTheLine(yt, state, config, now) {
+export async function joinTheLine(yt, state, config, now, log = () => {}) {
   const seen = new Set(state.seen);
+  const first = !state.since;
   // Once a day look through the whole list, to catch people who only just made their subscriptions public.
   const sweep = state.sweptOn !== pacificDay(now);
   const found = [];
@@ -23,65 +36,106 @@ export async function joinTheLine(yt, state, config, now) {
     fresh.forEach((p) => seen.add(p.id));
     page = next;
     pages++;
-    if (!sweep && pages >= 2 && !fresh.length) break;
-    if (state.since && people.length && people.every((p) => p.at < state.since)) break;
-  } while (page && pages < 20 && state.since);
+    if (first || (!sweep && !fresh.length)) break;
+    if (people.length && people.every((p) => p.at < state.since)) break;
+  } while (page && pages < 20);
 
-  if (!state.since) { // first run: start with the newest person, don't queue your whole history
-    state.since = now;
-    found.sort((a, b) => b.at - a.at).splice(1);
-  }
-  const start = state.turns || state.line.length || state.current ? state.since : 0;
-  const joining = found.filter((p) => p.at >= start).sort((a, b) => a.at - b.at);
+  const allowed = (p) => { const name = cleanName(p.name); return name && !isRude(name, config.blockedWords ?? []); };
+  let joining;
+  if (first) { // first run: start with the newest person, don't queue your whole history
+    joining = found.sort((a, b) => b.at - a.at).filter(allowed).slice(0, 1);
+    state.since = joining[0]?.at ?? now - 24 * HOUR; // nobody yet: YouTube's list can lag, so don't miss whoever subscribed just before this
+  } else joining = found.filter((p) => p.at >= state.since).sort((a, b) => a.at - b.at);
+
+  let joined = 0;
   for (const p of joining) {
-    const name = cleanName(p.name);
     state.seen.push(p.id);
-    if (name && !isRude(name, config.blockedWords)) state.line.push({ id: p.id, name, avatar: p.avatar, at: p.at });
+    if (!allowed(p)) { log("Skipped someone because of their channel name."); continue; }
+    state.line.push({ id: p.id, name: cleanName(p.name), avatar: p.avatar, at: p.at });
+    joined++;
   }
   state.sweptOn = pacificDay(now);
-  return joining.length;
+  return joined;
 }
 
-export async function run({ env, config, state, studio, now = Date.now(), log = console.log, fetchPicture = getPicture }) {
-  if (state.paused) return log("Paused.");
-  const yt = youtube(env, await signIn(env, env.YOUTUBE_REFRESH_TOKEN));
-
-  const joined = await joinTheLine(yt, state, config, now);
-  log(`${joined} joined. ${state.line.length} in line.`);
-
+export async function run({ env, config, state, studio, now = Date.now(), log = console.log, fetchPicture = getPicture, save = () => {} }) {
+  if (state.videoId && state.videoId !== config.videoId) { // a different video starts its own line
+    log("New video, so the line starts fresh.");
+    Object.assign(state, newState());
+  }
+  state.videoId = config.videoId;
+  if (state.paused && !state.removing) return log("Paused.");
   const day = pacificDay(now);
+  if (state.quotaDay === day) return log("YouTube's daily allowance is used up. The line carries on after midnight Pacific time.");
   if (state.day !== day) Object.assign(state, { day, today: 0 });
 
-  const next = state.line[0];
-  if (next && now < state.waitUntil) log("YouTube asked us to slow down with thumbnails. Trying again later.");
-  else if (next && state.today >= config.perDay) log("Used up today's allowance. The line carries on tomorrow.");
-  else if (next) await giveTurn(next);
+  let joined = 0;
+  try {
+    const yt = youtube(env, await signIn(env, env.YOUTUBE_REFRESH_TOKEN));
+    if (state.removing) await cover(yt);
+    joined = await joinTheLine(yt, state, config, now, log);
+    log(`${joined} joined. ${state.line.length} in line.`);
 
+    if (state.paused) log("Paused.");
+    else if (!state.line.length) log("Nobody is waiting.");
+    else if (now < state.waitUntil) log("YouTube asked us to slow down with thumbnails. Trying again later.");
+    else if (state.today >= config.perDay) log("Used up today's turns. The line carries on tomorrow.");
+    else for (let n = 0; n < 5 && state.line.length; n++) if (await giveTurn(yt, state.line[0])) break;
+  } catch (e) {
+    if (!outOfUnits(e)) throw e;
+    state.quotaDay = day; // nobody loses their place
+    log("YouTube's daily allowance is used up. The line carries on after midnight Pacific time.");
+  }
   await keepRecords();
 
-  async function giveTurn(person) {
+  // Someone was removed. First get their name and picture off the video, then let the line carry on.
+  async function cover(yt) {
+    const old = await yt.video(config.videoId);
+    await yt.retitle(config.videoId, old.snippet, config.emptyTitle ?? "You could be my latest subscriber");
+    log("Took their name off the video.");
+    const { letterAvatar } = await import("./render.js");
+    try {
+      await yt.thumbnail(config.videoId, await (await studio()).thumbnail(config.design, { name: "", avatar: letterAvatar(""), number: 0 }));
+    } catch (e) {
+      if (!slowDown(e)) throw e;
+      return log("YouTube won't take a new thumbnail yet, so their picture is still up. Trying again every run. To fix it now, change the thumbnail in YouTube Studio.");
+    }
+    state.removing = false;
+    save();
+    log("Took their picture off the video.");
+  }
+
+  // True when this run is finished, false to try the next person right away.
+  async function giveTurn(yt, person) {
     const number = state.turns + 1;
     const s = await studio();
-    const picture = await safePicture(person);
-    const thumb = await s.thumbnail(config.design, { ...person, avatar: picture, number, before: state.before }, config);
+    const thumb = await s.thumbnail(config.design, { ...person, avatar: await safePicture(person), number });
     const old = await yt.video(config.videoId);
     const title = makeTitle(config.title, person.name);
     try {
       await yt.thumbnail(config.videoId, thumb);
     } catch (e) {
-      if (e.status !== 429) throw e;
+      if (!slowDown(e)) throw e;
       state.waitUntil = now + 2 * HOUR; // they keep their place at the front
-      return log("YouTube says too many thumbnails lately. Waiting two hours.");
+      log("YouTube says too many thumbnails lately. Waiting two hours.");
+      return true;
     }
-    await yt.retitle(config.videoId, old.snippet, title);
+    try { await yt.retitle(config.videoId, old.snippet, title); }
+    catch (e) {
+      if (!badTitle(e)) throw e;
+      state.line.shift(); // one odd name can't be allowed to hold up everyone behind it
+      log("YouTube refused a title with that name in it. Moving on to the next person.");
+      return false;
+    }
 
     state.line.shift();
     state.turns = number;
     state.today++;
-    if (state.current) state.before = [{ name: state.current.name }, ...state.before].slice(0, 6);
     state.current = { id: person.id, name: person.name };
     if (env.SHEET_REFRESH_TOKEN && state.owed.length < 20) state.owed.push({ number, name: person.name, title, from: clock(now), views: Number(old.statistics?.viewCount ?? 0), thumb: Buffer.from(thumb).toString("base64") });
+    save(); // so a crash after this point can't give them a second turn
     log(`Turn ${number}: ${title}`);
+    return true;
   }
 
   async function safePicture(person) {
@@ -120,29 +174,59 @@ async function getPicture(url) {
   return `data:${type.split(";")[0]};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
 }
 
+// Looks at the real channel and video without changing anything.
+export async function check({ env, config, studio, log = console.log, fetchPicture = getPicture }) {
+  let yt, me, first;
+  const steps = {
+    "YouTube sign-in works": async () => { yt = youtube(env, await signIn(env, env.YOUTUBE_REFRESH_TOKEN)); me = await yt.channel(); return `signed in as "${me.name}"`; },
+    "Found your video": async () => {
+      const v = await yt.video(config.videoId);
+      if (v.snippet.channelId !== me.id) throw new Error(`"${v.snippet.title}" belongs to "${v.snippet.channelTitle}", but you signed in as "${me.name}". Run npm run connect and pick the other channel.`);
+      return `"${v.snippet.title}", ${v.statistics?.viewCount ?? 0} views`;
+    },
+    "Channel can use custom thumbnails": async () => { if (!me.verified) throw new Error("Your channel doesn't look phone verified. Do that at youtube.com/verify, then check again."); },
+    "Title fits": async () => { if (!config.title?.includes("{name}")) throw new Error("The title in config.json needs {name} in it."); return makeTitle(config.title, "someone"); },
+    "Can see subscribers": async () => { first = (await yt.subscribers()).people[0]; if (!first) throw new Error("YouTube shows nobody with public subscriptions yet. Ask a friend to subscribe with theirs public."); return `newest is ${cleanName(first.name)}`; },
+    "Can draw their thumbnail": async () => {
+      const s = await studio();
+      let note = "picture passed the safety check", avatar;
+      try { avatar = await fetchPicture(first?.avatar); if (!(await s.looksSafe(avatar)).ok) note = "picture failed the safety check, so it would use their initial"; }
+      catch (e) { note = `couldn't use their picture (${e.message}), so it would use their initial`; avatar = (await import("./render.js")).letterAvatar("A"); }
+      await s.thumbnail(config.design, { name: "", avatar, number: 1 });
+      return note;
+    },
+    "Sheet sign-in works": async () => { await signIn(env, env.SHEET_REFRESH_TOKEN); },
+  };
+  let good = true;
+  for (const [name, step] of Object.entries(steps)) {
+    try { const note = await step(); log(`OK    ${name}${note ? `: ${note}` : ""}`); }
+    catch (e) { good = false; log(`FAIL  ${name}: ${e.message}`); if (!me) break; }
+  }
+  log(good ? "Ready. Nothing was changed." : "Not ready yet. Nothing was changed.");
+  return good;
+}
+
 // Buttons you can press from the GitHub app: Actions, Next in line, Run workflow.
 export function press(button, state) {
   if (button === "pause") state.paused = true;
   if (button === "resume") state.paused = false;
-  if (button === "remove-current" && state.current) { // on to the next person, and they never come back
-    state.blocked.push(state.current.id);
-    state.current = null;
-    if (!state.line.length) return "Removed, but nobody else is in line. Change the title and thumbnail by hand in YouTube Studio.";
-  }
+  if (button === "remove-current" && state.current) { state.removing = true; state.current = null; } // they never come back, because they're already in seen
 }
 
 if (process.argv[1]?.endsWith("run.js")) {
   const config = JSON.parse(fs.readFileSync("config.json"));
-  const state = { ...newState(), ...(fs.existsSync("state.json") && JSON.parse(fs.readFileSync("state.json"))) };
-  if (!config.videoId) throw new Error("Put your video's id in config.json first.");
-  if (config.photo) config.photo = `data:image/jpeg;base64,${fs.readFileSync(config.photo).toString("base64")}`;
-  const note = press(process.env.BUTTON, state);
-  if (note) console.log(note);
+  config.videoId = videoIdFrom(config.videoId);
   let open;
   const studio = async () => (open ??= await (await import("./render.js")).openStudio());
-  try { await run({ env: process.env, config, state, studio }); }
-  finally {
+  if (process.env.BUTTON === "check") {
+    const good = await check({ env: process.env, config, studio });
     await open?.close();
-    fs.writeFileSync("state.json", JSON.stringify(state, null, 1) + "\n");
+    process.exit(good ? 0 : 1);
   }
+  const state = { ...newState(), ...(fs.existsSync("state.json") && JSON.parse(fs.readFileSync("state.json"))) };
+  const save = () => { fs.writeFileSync("state.json.new", JSON.stringify(state, null, 1) + "\n"); fs.renameSync("state.json.new", "state.json"); };
+  press(process.env.BUTTON, state);
+  try { await run({ env: process.env, config, state, studio, save }); }
+  catch (e) { console.error(`Stopped: ${e.message}`); process.exitCode = 1; }
+  finally { save(); await open?.close().catch(() => {}); }
 }

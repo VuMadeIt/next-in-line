@@ -1,23 +1,28 @@
 // A pretend YouTube, Sheets and Drive, so nothing real gets touched.
 import http from "node:http";
 export async function fakeGoogle() {
-  const g = { units: 0, subs: [], thumbs: [], thumbLimit: Infinity, driveDown: false, turns: [], line: [], pictures: [], shared: [],
-    video: { id: "VID", snippet: { title: "old", categoryId: "22", tags: ["jobs"], defaultLanguage: "en", description: "hello" }, statistics: { viewCount: "1234567" } },
+  const g = { units: 0, subs: [], thumbs: [], thumbLimit: Infinity, driveDown: false, channel: { id: "ME", snippet: { title: "Lucas" }, status: { longUploadsStatus: "allowed" } }, break: [], calls: [], lag: 0, turns: [], line: [], pictures: [], shared: [],
+    video: { id: "VID", snippet: { channelId: "ME", channelTitle: "Lucas", title: "old", categoryId: "22", tags: ["jobs"], defaultLanguage: "en", description: "hello" }, statistics: { viewCount: "1234567" } },
     subscribe(name, at, id = "UC" + name, isPublic = true) { g.subs = g.subs.filter((s) => s.id !== id); g.subs.push({ name, id, at, isPublic }); } };
   const server = http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c); const raw = Buffer.concat(chunks); const url = new URL(req.url, "http://x"); const p = url.pathname;
     const send = (code, d) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(d)); };
     const fail = (code, message, reason) => send(code, { error: { code, message, errors: [{ reason }] } });
     const json = () => JSON.parse(raw.toString());
+    g.calls.push(`${req.method} ${p}`);
+    // g.break = [{ on: "PUT /yt/videos", code, reason, message, html, drop, times }]
+    const b = g.break.find((x) => `${req.method} ${p}` === x.on && (x.times ?? Infinity) > 0 && (!x.when || x.when(raw)));
+    if (b) { b.times = (b.times ?? Infinity) - 1; if (b.drop) return req.socket.destroy(); if (b.html) { res.writeHead(b.code); return res.end("<html>Bad gateway</html>"); } if (b.body) return send(b.code, b.body); return fail(b.code, b.message ?? b.reason, b.reason); }
     if (p === "/token") return send(200, { access_token: "ok" });
     if (p.startsWith("/yt")) {
       const cost = req.method === "GET" ? 1 : 50; if (g.units + cost > 10000) return fail(403, "quota exceeded", "quotaExceeded"); g.units += cost;
+      if (p === "/yt/channels") return send(200, { items: g.channel ? [g.channel] : [] });
       if (p === "/yt/subscriptions") {
         const all = g.subs.filter((s) => s.isPublic).sort((a, b) => b.at - a.at).slice(0, 1000), from = Number(url.searchParams.get("pageToken") ?? 0);
         return send(200, { nextPageToken: from + 50 < all.length ? String(from + 50) : undefined, items: all.slice(from, from + 50).map((s) => ({ snippet: { publishedAt: new Date(s.at).toISOString() }, subscriberSnippet: { title: s.name, channelId: s.id, thumbnails: { high: { url: "pic:" + s.name } } } })) });
       }
       if (p === "/yt/videos" && req.method === "GET") return send(200, { items: [g.video] });
-      if (p === "/yt/videos") { const { snippet } = json(); if (!snippet.categoryId || !snippet.title || snippet.title.length > 100) return fail(400, "bad title"); g.video.snippet = snippet; return send(200, {}); }
+      if (p === "/yt/videos") { const { snippet } = json(); if (!snippet.categoryId || !snippet.title || snippet.title.length > 100) return fail(400, "bad title"); g.video.snippet = { ...snippet, channelId: "ME", channelTitle: "Lucas" }; return send(200, {}); }
       if (p === "/yt/thumbnails/set") { if (g.thumbs.length >= g.thumbLimit) return fail(429, "too many thumbnails recently", "uploadRateLimitExceeded"); g.thumbs.push(raw); return send(200, {}); }
     }
     if (g.driveDown) return fail(503, "Drive is having a day");

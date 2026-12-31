@@ -37,6 +37,12 @@ function signIn(scope, what) {
       const t = await r.json();
       res.end(t.refresh_token ? "Connected. Go back to your terminal." : "Google said no. Check your terminal.");
       server.close();
+      if (t.refresh_token && !t.scope?.includes(scope)) return reject(new Error("You signed in but left the permission box unticked. Run npm run connect again and tick it."));
+      if (t.refresh_token && scope.includes("youtube")) {
+        const c = await (await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", { headers: { authorization: `Bearer ${t.access_token}` } })).json();
+        if (!c.items?.[0]) return reject(new Error(c.error?.message ?? "That account has no YouTube channel. Run npm run connect again and pick your channel."));
+        console.log(`Signed in as the channel "${c.items[0].snippet.title}". If that's the wrong one, run npm run connect again.`);
+      }
       t.refresh_token ? resolve(t.refresh_token) : reject(new Error(t.error_description ?? "No long-lived sign-in came back"));
     });
     let back;

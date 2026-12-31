@@ -1,21 +1,35 @@
 // Everything that talks to Google: YouTube, plus one Google Sheet and one Drive folder.
 const at = (env, key, real) => env[key] ?? real;
 
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// One request. `tries` is how often to repeat it if Google has a hiccup: only safe when doing it twice changes nothing.
+async function send(url, options, tries = 1) {
+  for (let n = 1; ; n++) {
+    let res, text, problem;
+    try { res = await fetch(url, { ...options, signal: AbortSignal.timeout(30000) }); text = await res.text(); }
+    catch (e) { problem = new Error(`Couldn't reach Google (${e.cause?.code ?? e.message})`); }
+    if (n < tries && (problem || res.status >= 500)) { await nap(1500 * n); continue; }
+    if (problem) throw problem;
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { /* Google sometimes answers errors with a web page */ }
+    return { res, data };
+  }
+}
+
 export async function signIn(env, refreshToken) {
   if (!refreshToken) throw new Error("Missing a sign-in. Run: npm run connect");
-  const res = await fetch(at(env, "TOKEN_URL", "https://oauth2.googleapis.com/token"), {
+  const { res, data } = await send(at(env, "TOKEN_URL", "https://oauth2.googleapis.com/token"), {
     method: "POST",
     body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: "refresh_token", refresh_token: refreshToken }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(`Google sign-in said: ${data.error_description ?? data.error}`);
+  }, 3);
+  if (data.error === "invalid_grant") throw new Error("Google sign-in expired or was removed. Run npm run connect again.");
+  if (!res.ok || !data.access_token) throw new Error(`Google sign-in said: ${data.error_description ?? data.error ?? res.status}`);
   return data.access_token;
 }
 
-async function call(token, method, url, body, type = "application/json") {
-  const res = await fetch(url, { method, headers: { authorization: `Bearer ${token}`, ...(body && { "content-type": type }) }, body: type === "application/json" && body ? JSON.stringify(body) : body });
-  const text = await res.text();
-  const data = text ? JSON.parse(text) : {};
+async function call(token, method, url, body, type = "application/json", tries = method === "GET" ? 3 : 1) {
+  const { res, data } = await send(url, { method, headers: { authorization: `Bearer ${token}`, ...(body && { "content-type": type }) }, body: type === "application/json" && body ? JSON.stringify(body) : body }, tries);
   if (!res.ok) throw Object.assign(new Error(`Google said ${res.status}: ${data.error?.message ?? "no reason given"}`), { status: res.status, reason: data.error?.errors?.[0]?.reason });
   return data;
 }
@@ -24,15 +38,21 @@ export function youtube(env, token) {
   const api = at(env, "YOUTUBE_API", "https://www.googleapis.com/youtube/v3");
   const upload = at(env, "YOUTUBE_UPLOAD", "https://www.googleapis.com/upload/youtube/v3");
   return {
+    // Which channel did you sign in as?
+    async channel() {
+      const c = (await call(token, "GET", `${api}/channels?part=snippet,status&mine=true`)).items?.[0];
+      if (!c) throw new Error("This Google account has no YouTube channel. Run npm run connect and pick your channel.");
+      return { id: c.id, name: c.snippet.title, verified: c.status?.longUploadsStatus === "allowed" };
+    },
     async subscribers(pageToken) {
       const d = await call(token, "GET", `${api}/subscriptions?part=snippet,subscriberSnippet&myRecentSubscribers=true&maxResults=50${pageToken ? `&pageToken=${pageToken}` : ""}`);
-      return { next: d.nextPageToken, people: (d.items ?? []).map((i) => {
+      return { next: d.nextPageToken, people: (d.items ?? []).filter((i) => i.subscriberSnippet?.channelId).map((i) => {
         const t = i.subscriberSnippet.thumbnails ?? {};
         return { id: i.subscriberSnippet.channelId, name: i.subscriberSnippet.title, avatar: (t.high ?? t.medium ?? t.default)?.url, at: Date.parse(i.snippet.publishedAt) };
       }) };
     },
     async video(id) {
-      const v = (await call(token, "GET", `${api}/videos?part=snippet,statistics&id=${id}`)).items?.[0];
+      const v = (await call(token, "GET", `${api}/videos?part=snippet,statistics&id=${encodeURIComponent(id)}`)).items?.[0];
       if (!v) throw new Error(`Can't find video "${id}". Check videoId in config.json`);
       return v;
     },
@@ -41,9 +61,9 @@ export function youtube(env, token) {
     async retitle(id, old, title) {
       const snippet = { title, categoryId: old.categoryId, description: old.description ?? "" };
       for (const k of ["tags", "defaultLanguage", "defaultAudioLanguage"]) if (old[k]) snippet[k] = old[k];
-      await call(token, "PUT", `${api}/videos?part=snippet`, { id, snippet });
+      await call(token, "PUT", `${api}/videos?part=snippet`, { id, snippet }, undefined, 2);
     },
-    thumbnail: (id, jpeg) => call(token, "POST", `${upload}/thumbnails/set?videoId=${id}&uploadType=media`, jpeg, "image/jpeg"),
+    thumbnail: (id, jpeg) => call(token, "POST", `${upload}/thumbnails/set?videoId=${id}&uploadType=media`, jpeg, "image/jpeg", 2),
   };
 }
 

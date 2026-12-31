@@ -1,9 +1,9 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { run, newState, press } from "../src/run.js";
+import { run, check, newState, press, videoIdFrom } from "../src/run.js";
 import { cleanName, isRude, makeTitle } from "../src/names.js";
-import { openStudio, dataUrl } from "../src/render.js";
+import { openStudio, dataUrl, letterAvatar } from "../src/render.js";
 import { fakeGoogle } from "./fake-google.mjs";
 
 const MIN = 60e3, NOON = Date.parse("2026-12-28T20:00:00Z");
@@ -11,7 +11,7 @@ let g, state, config, safe, log;
 const fakeStudio = { thumbnail: async (d, p) => Buffer.from(`${p.number}:${p.name}:${p.avatar.slice(0, 14)}`), receipt: async (r) => Buffer.from("receipt " + r.name), looksSafe: async () => ({ ok: safe }) };
 const go = (now, more = {}) => run({ env: g.env, config, state, studio: async () => fakeStudio, now, log: (m) => log.push(m), fetchPicture: async (u) => "data:image/jpeg;base64,AAAA", ...more });
 const title = () => g.video.snippet.title;
-beforeEach(async () => { g = await fakeGoogle(); state = newState(); safe = true; log = []; config = { videoId: "VID", title: "{name} is my latest subscriber", design: "hired", blockedWords: ["poop"], perDay: 90 }; });
+beforeEach(async () => { g = await fakeGoogle(); state = newState(); safe = true; log = []; config = { videoId: "VID", title: "{name} is my latest subscriber", design: "latest", emptyTitle: "You could be my latest subscriber", blockedWords: ["poop"], perDay: 90 }; });
 afterEach(() => g.stop());
 
 test("first run starts with the newest person, not your whole history", async () => {
@@ -55,9 +55,20 @@ test("Drive being down doesn't stop the video, and records catch up", async () =
   g.driveDown = true; g.subscribe("a", NOON - MIN); await go(NOON); assert.equal(title(), "a is my latest subscriber"); assert.equal(g.turns.length, 0);
   g.driveDown = false; await go(NOON + 30 * MIN); assert.equal(g.turns.length, 1);
 });
-test("remove-current moves on to the next person", async () => {
-  g.subscribe("bad", NOON - MIN); await go(NOON); g.subscribe("b", NOON + MIN); await go(NOON + MIN); g.subscribe("c", NOON + 2 * MIN);
-  press("remove-current", state); await go(NOON + 3 * MIN); assert.equal(title(), "c is my latest subscriber");
+test("remove-current takes the name and picture down, then moves on", async () => {
+  g.subscribe("bad", NOON - MIN); await go(NOON); g.subscribe("c", NOON + 2 * MIN);
+  press("remove-current", state); await go(NOON + 3 * MIN); assert.equal(title(), "c is my latest subscriber"); assert.ok(!state.line.some((p) => p.name === "bad"));
+});
+test("remove-current works with nobody waiting, while paused, and with today's turns used up", async () => {
+  for (const setup of [() => {}, () => press("pause", state), () => { config.perDay = 1; }]) {
+    state = newState(); g.subs = []; g.subscribe("bad", NOON - MIN); await go(NOON); assert.equal(title(), "bad is my latest subscriber");
+    setup(); press("remove-current", state); await go(NOON + MIN); assert.equal(title(), "You could be my latest subscriber"); assert.equal(state.removing, false);
+  }
+});
+test("remove-current while thumbnails are blocked: name goes now, picture goes as soon as YouTube allows", async () => {
+  g.subscribe("bad", NOON - MIN); await go(NOON); g.thumbLimit = 1; press("remove-current", state); await go(NOON + MIN);
+  assert.equal(title(), "You could be my latest subscriber"); assert.equal(state.removing, true);
+  g.thumbLimit = 9; await go(NOON + 15 * MIN); assert.equal(state.removing, false); assert.equal(g.thumbs.length, 2);
 });
 test("a viral day at the public repo speed stays inside YouTube's 10,000", async () => {
   const start = Date.parse("2026-12-28T08:00:00Z"); g.subscribe("first", start - MIN);
@@ -65,12 +76,76 @@ test("a viral day at the public repo speed stays inside YouTube's 10,000", async
   console.log(`      ${state.today} turns, ${g.units.toLocaleString("en")} of 10,000 units, ${state.line.length} still in line`);
   assert.equal(state.today, 90); assert.ok(g.units <= 10000);
 });
+test("first subscriber has a rude name: the next one starts, and old subscribers never flood in", async () => {
+  for (let i = 0; i < 60; i++) g.subscribe("old" + i, NOON - (200 - i) * MIN); g.subscribe("poop", NOON - MIN);
+  await go(NOON); assert.equal(title(), "old59 is my latest subscriber"); await go(NOON + 15 * MIN); await go(NOON + 30 * MIN); assert.equal(state.turns, 1); assert.equal(state.line.length, 0);
+});
+test("starting with zero public subscribers, then someone shows up late in YouTube's list", async () => {
+  await go(NOON); assert.equal(title(), "old"); g.subscribe("late", NOON - 5 * MIN); await go(NOON + 15 * MIN); assert.equal(title(), "late is my latest subscriber");
+});
+test("one name YouTube refuses can't block everyone behind it", async () => {
+  g.subscribe("a", NOON - MIN); await go(NOON); g.subscribe("cursed", NOON + MIN); g.subscribe("b", NOON + 2 * MIN);
+  g.break = [{ on: "PUT /yt/videos", code: 400, reason: "invalidTitle", when: (raw) => raw.includes("cursed") }];
+  await go(NOON + 15 * MIN); assert.equal(title(), "b is my latest subscriber"); assert.equal(state.turns, 2);
+});
+test("Google hiccups: 503s, web-page errors and dropped connections are retried", async () => {
+  g.subscribe("a", NOON - MIN);
+  g.break = [{ on: "GET /yt/subscriptions", code: 503, html: true, times: 1 }, { on: "PUT /yt/videos", code: 500, reason: "backendError", times: 1 }, { on: "POST /yt/thumbnails/set", drop: true, times: 1 }, { on: "POST /token", drop: true, times: 1 }];
+  await go(NOON); assert.equal(title(), "a is my latest subscriber"); assert.equal(state.turns, 1);
+});
+test("title update fails after the thumbnail went up: they keep their place", async () => {
+  g.subscribe("a", NOON - MIN); g.break = [{ on: "PUT /yt/videos", code: 403, reason: "forbidden", times: 1 }];
+  await assert.rejects(go(NOON), /403/); assert.equal(state.line[0].name, "a"); assert.equal(state.turns, 0);
+  await go(NOON + 15 * MIN); assert.equal(title(), "a is my latest subscriber"); assert.equal(state.turns, 1);
+});
+test("out of units: stops asking until the next day, nobody loses their place", async () => {
+  g.subscribe("a", NOON - MIN); await go(NOON); g.subscribe("b", NOON + MIN); g.units = 9999;
+  await go(NOON + 15 * MIN); assert.equal(title(), "a is my latest subscriber"); assert.equal(state.line[0].name, "b");
+  const n = g.calls.length; await go(NOON + 30 * MIN); assert.equal(g.calls.length, n);
+  g.units = 0; await go(NOON + 24 * 60 * MIN); assert.equal(title(), "b is my latest subscriber");
+});
+test("expired sign-in says what to do", async () => {
+  g.break = [{ on: "POST /token", code: 400, body: { error: "invalid_grant" } }]; await assert.rejects(go(NOON), /npm run connect/);
+});
+test("switching from the test video to the real one starts a fresh line", async () => {
+  g.subscribe("friend", NOON - MIN); await go(NOON); config.videoId = "VID2"; g.subscribe("real", NOON + MIN); await go(NOON + 15 * MIN);
+  assert.equal(title(), "real is my latest subscriber"); assert.equal(state.turns, 1);
+});
+test("saved right after the turn, so a crash can't repeat it", async () => {
+  let saved; g.subscribe("a", NOON - MIN); await go(NOON, { save: () => { saved = structuredClone(state); } }); assert.equal(saved.turns, 1); assert.equal(saved.line.length, 0);
+});
+test("broken or missing profile picture still gets a turn", async () => {
+  g.subscribe("a", NOON - MIN); await go(NOON, { fetchPicture: async () => { throw new Error("picture 404"); } }); assert.equal(state.turns, 1); assert.match(g.thumbs[0].toString(), /svg/);
+});
+test("a huge day (2,000 new people an hour) degrades quietly instead of crashing", async () => {
+  const start = Date.parse("2026-12-28T08:00:00Z"); g.subscribe("first", start - MIN);
+  for (let m = 0; m < 1440; m += 15) { for (let i = 0; i < 500; i++) g.subs.push({ name: `h${m}-${i}`, id: `UCh${m}-${i}`, at: start + m * MIN - i * 100, isPublic: true }); await go(start + m * MIN); }
+  console.log(`      ${state.today} turns, ${g.units} units, ${state.line.length} waiting`); assert.ok(state.today >= 60); assert.ok(g.units <= 10000);
+});
+test("check: finds every kind of problem and never changes anything", async () => {
+  const pre = JSON.stringify(g.video.snippet), look = async () => { log = []; return check({ env: g.env, config, studio: async () => fakeStudio, log: (m) => log.push(m), fetchPicture: async () => "x" }); };
+  assert.equal(await look(), false); assert.match(log.join("\n"), /FAIL {2}Can see subscribers/);
+  g.subscribe("a", NOON); assert.equal(await look(), true);
+  g.video.snippet.channelId = "SOMEONE"; assert.equal(await look(), false); assert.match(log.join("\n"), /belongs to/); g.video.snippet.channelId = "ME";
+  g.channel.status.longUploadsStatus = "eligible"; assert.equal(await look(), false); assert.match(log.join("\n"), /phone verified/); g.channel.status.longUploadsStatus = "allowed";
+  assert.equal(JSON.stringify(g.video.snippet), pre); assert.equal(g.thumbs.length, 0); assert.ok(!g.calls.some((c) => c.startsWith("PUT")));
+});
+test("video links and ids both work, junk doesn't", () => {
+  for (const l of ["dQw4w9WgXcQ", " https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3 ", "https://youtu.be/dQw4w9WgXcQ?si=x", "https://youtube.com/shorts/dQw4w9WgXcQ", "https://studio.youtube.com/video/dQw4w9WgXcQ/edit"]) assert.equal(videoIdFrom(l), "dQw4w9WgXcQ");
+  for (const l of ["", undefined, "hello"]) assert.throws(() => videoIdFrom(l), /config.json/);
+});
+test("name filter: catches swears, leaves real names alone", () => {
+  for (const n of ["F U C K", "sh1thead", "f\u00fcck", "t.me/x", "buy.com"]) assert.ok(isRude(cleanName(n), []), n);
+  for (const n of ["Dickson Lee", "Scunthorpe FC", "Nazir", "Fukuda", "Bich Ngoc", "Phuc Nguyen", "Pakistan Cricket", "Cassie", "big tuna", "J. K. Lee"]) assert.ok(!isRude(cleanName(n), []), n);
+});
 test("names: long, invisible and tricky ones", () => {
   assert.ok(makeTitle(config.title, "👩‍👩‍👧‍👦".repeat(30)).length <= 100); assert.equal(cleanName(" <b>Max\u202E\n Power "), "bMax Power"); assert.equal(makeTitle("{name}!", "$&"), "$&!"); assert.equal(isRude("Discover", ["poop"]), false);
 });
 test("every design and the receipt really render, and the picture check runs", async () => {
   const s = await openStudio(); const { designs } = await import("../src/thumbnails.js"); const pic = dataUrl(fs.readFileSync("test/avatars/maya-draws.svg"), "image/svg+xml");
-  for (const d of Object.keys(designs)) { const j = await s.thumbnail(d, { name: "<b>&", avatar: pic, number: 7, before: [] }, {}); assert.equal(j.readUInt16BE(0), 0xffd8); assert.ok(j.length < 2e6); }
+  for (const d of Object.keys(designs)) { const j = await s.thumbnail(d, { name: "<b>&", avatar: pic, number: 7 }); assert.equal(j.readUInt16BE(0), 0xffd8); assert.ok(j.length < 2e6); }
   const check = await s.looksSafe(pic); console.log("      picture check:", check.ok, JSON.stringify(check.scores)); assert.equal(check.ok, true);
+  await assert.rejects(s.looksSafe("data:image/png;base64,AAAA")); // a corrupt picture
+  assert.ok((await s.thumbnail("latest", { name: "", avatar: letterAvatar("日本"), number: 1 })).length > 5000);
   await s.close();
 });

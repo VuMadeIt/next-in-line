@@ -1,3 +1,17 @@
-{ "name": "latest-subscriber", "private": true, "type": "module",
-  "scripts": { "test": "node --test --test-reporter=spec test/run.test.mjs", "preview": "node src/preview.js", "connect": "node src/connect.js" },
-  "dependencies": { "playwright-core": "^1.57.0" } }
+{
+  "name": "next-in-line",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-reporter=spec test/run.test.mjs",
+    "preview": "node src/preview.js",
+    "connect": "node src/connect.js"
+  },
+  "dependencies": {
+    "obscenity": "^0.4.6",
+    "playwright-core": "^1.57.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

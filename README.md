@@ -5,7 +5,7 @@ Your video's title and thumbnail show one subscriber at a time. Everyone who sub
 Each turn:
 
 1. The title becomes "{name} is my latest subscriber".
-2. The thumbnail is redrawn with their profile picture.
+2. The thumbnail becomes their profile picture in a circle, with "latest subscriber" and an arrow.
 3. A picture of how the video looked, with the view count, is saved to Google Drive.
 4. A row with their name goes in a public Google Sheet, so they can search for themselves.
 
@@ -21,41 +21,54 @@ Each turn:
 
 ```
 npm install
+gh repo create next-in-line --public --source . --push
 npm run connect
 ```
 
 It opens two Google sign-ins: first the channel, then the account that should own the sheet. Google warns that the app isn't verified, which is expected because it's yours. The results go straight into this repo's secrets. Don't film this part.
 
+Your channel also needs a verified phone number (youtube.com/verify) or YouTube refuses custom thumbnails.
+
 **config.json**
 
-- `videoId`: the part after `v=` in your video's link
-- `design`: which thumbnail to use (see below)
+- `videoId`: your video's link, or just the part after `v=`. Changing it starts a fresh line.
+- `design`: `latest`, `next` or `plain` (see below)
 - `title`: keep `{name}` in it
-- `blockedWords`: starts empty, so fill it in before you launch
-- `photo` and `face`: for the `interview` design, a 1280x720 JPEG of you and where the circle goes
+- `emptyTitle`: the title while nobody is up, for example right after you remove someone
+- `blockedWords`: English swearing and slurs are already blocked. Add anything else you don't want on your video.
 
-**Go live:** in the repo, Settings, Secrets and variables, Actions, Variables: add `LIVE` with the value `yes`. Then Actions, Next in line, Run workflow.
+**Check it.** Commit and push. In the repo: Actions, Next in line, Run workflow, **check**. It signs in, finds your video, finds your newest public subscriber and draws their thumbnail, without changing anything. Every line should say OK.
+
+**Try it on an unlisted video first.** Put a test video in `config.json` and push. Then Settings, Secrets and variables, Actions, Variables: add `LIVE` with the value `yes`. Run workflow, **run**. Look at the video.
+
+**Go live.** Put the real video in `config.json` and push. The line starts fresh by itself, and from then on it runs on its own.
 
 After the first run, the log prints the sheet's link. Put it in your video's description.
 
 ## Thumbnails
 
-`npm run preview` draws every design into `preview/`. `npm run preview -- hired "any name" face.jpg` tries one.
-Designs: interview, you, paper, employee, hired, call, museum, ticket. They live in `src/thumbnails.js`.
+- `latest`: "latest subscriber" with an arrow pointing at their picture
+- `next`: the same with "you're next"
+- `plain`: just the picture
+
+`npm run preview` draws all three into `preview/`. `npm run preview -- latest "any name" face.jpg` tries one. They live in `src/thumbnails.js`.
 
 ## Buttons, from your phone too
 
 GitHub app, Actions, Next in line, Run workflow:
 
-- **remove-current**: this person's name or picture is bad. Moves on to the next person, and they never come back.
+- **check**: tests everything without changing anything
+- **run**: gives the next person their turn right now
+- **remove-current**: takes this person's name and picture off the video straight away, then moves on. They never come back.
 - **pause** and **resume**
 
 ## Limits
 
 - YouTube only shows people whose subscriptions are public. The default is private. Someone who changes the setting later still gets in line within a day.
 - A turn costs about 101 of YouTube's 10,000 daily units, so 90 turns a day is the ceiling.
-- In a private repo, GitHub's free time covers a run every 30 minutes: 48 turns a day. In a public repo it's free every 15 minutes: change the cron line in `.github/workflows/next-in-line.yml`. Your secrets stay secret in a public repo, but `state.json` (the line) is visible.
-- Check the first run in the Actions tab takes under a minute. GitHub rounds up, so 61 seconds costs double.
+- If YouTube's daily allowance runs out, it waits for the next day. Use a Google Cloud project that nothing else uses, because the allowance is shared by everything in the project.
+- The repo is meant to be public, because GitHub then runs it free every 15 minutes. Your secrets stay hidden, but anyone can see the code and `state.json` (the line).
+- If you make it private, change the cron line in `.github/workflows/next-in-line.yml` to `7,37 * * * *`. That's 48 turns a day inside GitHub's free time, as long as each run takes under a minute.
 - GitHub sometimes starts scheduled runs late or drops one. Nobody loses their place.
 - YouTube also limits how often thumbnails can change and doesn't publish the number. If it says slow down, the line waits two hours and carries on.
 - Profile pictures go through an automatic nudity check. If one fails, or the check breaks, their initial is used instead. It can't read text or spot hateful images, so keep an eye on it.

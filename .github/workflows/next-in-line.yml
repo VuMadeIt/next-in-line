@@ -1,14 +1,14 @@
 name: Next in line
 on:
   schedule:
-    - cron: "7,37 * * * *" # twice an hour. If the repo is public, use "7,22,37,52 * * * *"
+    - cron: "7,22,37,52 * * * *" # every 15 minutes, free while the repo is public. If you make it private, use "7,37 * * * *"
   workflow_dispatch:
     inputs:
       button:
         description: What to do
         type: choice
-        options: [run, remove-current, pause, resume]
-        default: run
+        options: [check, run, remove-current, pause, resume]
+        default: check
 
 permissions:
   contents: write
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   go:
-    if: ${{ vars.LIVE == 'yes' }} # does nothing until you add a LIVE variable set to yes
+    if: ${{ vars.LIVE == 'yes' || inputs.button == 'check' }} # only "check" works until you add a LIVE variable set to yes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -36,4 +36,10 @@ jobs:
           git add state.json 2>/dev/null || exit 0
           git diff --cached --quiet && exit 0
           git -c user.name="next in line" -c user.email="actions@users.noreply.github.com" commit -qm "Next in line"
-          git pull -q --rebase && git push -q
+          # If you pushed something at the same moment, try again on top of it. Losing this would give someone a second turn.
+          for try in 1 2 3 4 5; do
+            git pull -q --rebase -X theirs && git push -q && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((try * 3))
+          done
+          echo "Couldn't save the line to the repo." && exit 1

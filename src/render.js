@@ -7,7 +7,7 @@ const read = (p) => fs.readFileSync(new URL(p, root));
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const dataUrl = (buf, type = "image/jpeg") => `data:${type};base64,${Buffer.from(buf).toString("base64")}`;
 
-const FONTS = { "league-gothic": "League Gothic", "pirata-one": "Pirata One", "permanent-marker": "Permanent Marker", "dela-gothic-one": "Dela Gothic One", "libre-caslon-text": "Libre Caslon Text", "saira-stencil-one": "Saira Stencil One", figtree: "Figtree", tinos: "Tinos" };
+const FONTS = { figtree: "Figtree" };
 const fontCss = () => fs.readdirSync(new URL("fonts/", root)).filter((f) => f.endsWith(".woff2")).map((f) => {
   const [, key, ext, weight] = f.match(/^(.+?)-latin(-ext)?-(\d+)-/);
   const range = ext ? "U+0100-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20C0" : "U+0000-00FF,U+0131,U+0152-0153,U+2000-206F,U+20AC,U+2122";
@@ -23,9 +23,9 @@ export async function openStudio() {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const fonts = fontCss();
 
-  async function shoot(css, body, full) {
+  async function shoot(css, body, full, world = "") {
     css = css.replaceAll('"Noto Sans JP"', '"Noto Sans JP","Noto Sans KR","Noto Sans SC","Noto Sans Arabic","Noto Sans Devanagari","Noto Sans","Noto Color Emoji"');
-    await page.setContent(`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="${WORLD}"><style>${fonts}body{margin:0}${css}</style>${body}`, { waitUntil: "load" });
+    await page.setContent(`<!doctype html><meta charset="utf-8">${world}<style>${fonts}body{margin:0}${css}</style>${body}`, { waitUntil: "load", timeout: 20000 });
     await page.evaluate(async () => {
       await document.fonts.ready;
       for (const el of document.querySelectorAll("[data-fit]")) {
@@ -41,35 +41,47 @@ export async function openStudio() {
 
   return {
     page,
-    thumbnail: (design, person, config) => {
+    thumbnail: (design, person) => { // needs nothing from the internet, so it can't get stuck
+
       const d = designs[design];
       if (!d) throw new Error(`No design called "${design}". Pick from: ${Object.keys(designs).join(", ")}`);
-      const before = (person.before ?? []).map((b) => ({ name: esc(b.name) }));
-      return shoot(d.css, d.html({ ...person, name: esc(person.name), before }, config), false);
+      return shoot(d.css, d.html({ ...person, name: esc(person.name) }), false);
     },
-    receipt: (r) => shoot(receipt.css, receipt.html({ ...r, name: esc(r.name), title: esc(r.title) }), true),
+    receipt: (r) => shoot(receipt.css, receipt.html({ ...r, name: esc(r.name), title: esc(r.title) }), true, `<link rel="stylesheet" href="${WORLD}">`),
 
     // Is this profile picture safe to put on a public thumbnail?
+    // It gets its own tab, so if the check ever hangs it can't freeze the drawing.
     async looksSafe(avatar) {
-      await page.setContent(`<img id="a" src="${avatar}">`);
-      for (const f of ["nsfw-model.min.js", "nsfw-weights.min.js", "nsfwjs.min.js"]) await page.addScriptTag({ content: read("vendor/" + f).toString() });
-      const scoring = page.evaluate(async () => {
-        const img = document.getElementById("a"); await img.decode();
-        const model = await nsfwjs.load("MobileNetV2");
-        return Object.fromEntries((await model.classify(img)).map((x) => [x.className, x.probability]));
-      });
-      const tooLong = new Promise((_, no) => setTimeout(no, 25000, new Error("picture check took too long")).unref());
-      const scores = await Promise.race([scoring, tooLong]); // any failure here means we use their initial
-      return { ok: scores.Porn + scores.Hentai < 0.25 && scores.Sexy < 0.6, scores };
+      const tab = await browser.newPage();
+      let timer;
+      const tooLong = new Promise((_, no) => { timer = setTimeout(no, 25000, new Error("picture check took too long")); });
+      const checking = (async () => {
+        await tab.setContent(`<img id="a">`);
+        for (const f of ["nsfw-model.min.js", "nsfw-weights.min.js", "nsfwjs.min.js"]) await tab.addScriptTag({ content: read("vendor/" + f).toString() });
+        return tab.evaluate(async (src) => {
+          const img = document.getElementById("a"); img.src = src; await img.decode();
+          const model = await nsfwjs.load("MobileNetV2");
+          return Object.fromEntries((await model.classify(img)).map((x) => [x.className, x.probability]));
+        }, avatar);
+      })();
+      checking.catch(() => {});
+      try {
+        const scores = await Promise.race([checking, tooLong]); // any failure here means we use their initial
+        return { ok: scores.Porn + scores.Hentai < 0.25 && scores.Sexy < 0.6, scores };
+      } finally { clearTimeout(timer); tab.close().catch(() => {}); }
     },
     close: () => browser.close(),
   };
 }
 
-// Stand-in for a profile picture we'd rather not use.
+// Stand-in for a profile picture we'd rather not use: their first letter, or a plain
+// silhouette when the letter isn't one every computer has a font for.
 export function letterAvatar(name) {
   const colors = ["#7a3fb8", "#0b7a75", "#c2410c", "#1d4ed8", "#b4235a", "#3f6212"];
-  const first = [...name][0]?.toUpperCase() ?? "?";
-  const color = colors[[...name].reduce((n, c) => n + c.codePointAt(0), 0) % colors.length];
-  return dataUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><rect width="800" height="800" fill="${color}"/><text x="400" y="560" font-family="Arial,sans-serif" font-size="460" fill="#fff" text-anchor="middle">${esc(first)}</text></svg>`, "image/svg+xml");
+  const first = [...name][0] ?? "";
+  const color = first ? colors[[...name].reduce((n, c) => n + c.codePointAt(0), 0) % colors.length] : "#9a9a9a";
+  const inside = /^[\p{Script=Latin}0-9]$/u.test(first)
+    ? `<text x="400" y="560" font-family="Arial,sans-serif" font-size="460" fill="#fff" text-anchor="middle">${esc(first.toUpperCase())}</text>`
+    : `<g fill="#fff"><circle cx="400" cy="310" r="130"/><path d="M150 680c0-140 110-210 250-210s250 70 250 210z"/></g>`;
+  return dataUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800"><rect width="800" height="800" fill="${color}"/>${inside}</svg>`, "image/svg+xml");
 }
