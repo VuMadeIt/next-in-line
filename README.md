@@ -25,7 +25,7 @@ gh repo create next-in-line --public --source . --push
 npm run connect
 ```
 
-It opens two Google sign-ins: first the channel, then the account that should own the sheet. Google warns that the app isn't verified, which is expected because it's yours. The results go straight into this repo's secrets. Don't film this part.
+On Windows you can double-click `connect.bat` instead of the last line. It opens two Google sign-ins: first the channel, then the account that should own the sheet. Google warns that the app isn't verified, which is expected because it's yours. The results go straight into this repo's secrets. Don't film this part.
 
 Your channel also needs a verified phone number (youtube.com/verify) or YouTube refuses custom thumbnails.
 
