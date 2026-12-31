@@ -1,7 +1,7 @@
 name: Next in line
 on:
   schedule:
-    - cron: "7,22,37,52 * * * *" # backup. It normally restarts itself (see "again" below)
+    - cron: "7,22,37,51 * * * *" # backup. It normally restarts itself (see "again" below)
   workflow_dispatch:
     inputs:
       button:
