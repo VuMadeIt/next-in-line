@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import http from "node:http";
 import { chromium } from "playwright-core";
 import { designs, receipt } from "./thumbnails.js";
 
@@ -51,6 +52,41 @@ export async function openStudio() {
     receipt: (r) => shoot(receipt.css, receipt.html({ ...r, name: esc(r.name), title: esc(r.title) }), true, `<link rel="stylesheet" href="${WORLD}">`),
 
     // Is this profile picture safe to put on a public thumbnail?
+    // A real picture of the video in YouTube's own embedded player. Returns null unless it really shows this thumbnail,
+    // because YouTube can take a few minutes to swap the old one out.
+    async live(videoId, thumb, { tries = 4, pause = 15000, page: url = `https://www.youtube.com/embed/${videoId}` } = {}) {
+      const site = http.createServer((_, res) => { // the player wants to know which page it's on, so it needs a real address
+        res.writeHead(200, { "content-type": "text/html", "referrer-policy": "strict-origin-when-cross-origin" });
+        res.end(`<body style="margin:0"><iframe width="1280" height="720" style="border:0;display:block" src="${esc(url)}"></iframe>`);
+      });
+      await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
+      try {
+        for (let n = 1; n <= tries; n++) {
+          const tab = await browser.newPage({ viewport: { width: 1280, height: 720 } }); // a fresh one each time, so nothing is remembered
+          try {
+            await tab.goto(`http://localhost:${site.address().port}/`, { timeout: 20000 });
+            await tab.waitForTimeout(6000);
+            const shot = await tab.screenshot({ type: "jpeg", quality: 92 });
+            if (await this.same(shot, thumb)) return shot;
+          } catch { /* try again */ } finally { await tab.close().catch(() => {}); }
+          if (n < tries) await new Promise((ok) => setTimeout(ok, pause));
+        }
+        return null;
+      } finally { site.close(); }
+    },
+    // Is it the same person? Compares the circle and the arrow, which the player leaves uncovered.
+    async same(a, b) {
+      const off = await page.evaluate(async (urls) => {
+        const px = await Promise.all(urls.map(async (u) => {
+          const i = new Image(); i.src = u; await i.decode();
+          const c = document.createElement("canvas"); c.width = 128; c.height = 72;
+          const x = c.getContext("2d"); x.drawImage(i, 0, 0, 128, 72);
+          return [x.getImageData(46, 40, 38, 29).data, x.getImageData(90, 18, 26, 34).data];
+        }));
+        return px[0].map((d, k) => { let sum = 0; for (let i = 0; i < d.length; i++) sum += Math.abs(d[i] - px[1][k][i]); return sum / d.length; });
+      }, [dataUrl(a), dataUrl(b)]);
+      return off[0] < 7 && off[1] < 9;
+    },
     // It gets its own tab, so if the check ever hangs it can't freeze the drawing. The tab stays open for the next picture.
     async looksSafe(avatar) {
       let timer;

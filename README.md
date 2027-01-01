@@ -8,7 +8,8 @@ Each turn:
 2. The thumbnail becomes their profile picture in a circle, with "latest subscriber" and an arrow.
 3. A picture of how the video looked, with the view count, is saved to Google Drive.
 4. Everyone still waiting gets their picture early, linked in the sheet, so they can share it before their turn.
-5. A row with their name goes in a public Google Sheet, so they can search for themselves.
+5. A live picture of the video in YouTube's own player is saved. If YouTube is slow to swap the thumbnail, it tries again on the next run.
+6. A row with their name goes in a public Google Sheet, so they can search for themselves.
 
 ## Set up (about 20 minutes, once)
 

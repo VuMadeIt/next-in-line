@@ -100,6 +100,7 @@ export async function run({ env, config, state, studio, now = Date.now(), rightN
     const yt = youtube(env, await signIn(env, env.YOUTUBE_REFRESH_TOKEN));
     if (state.removing) await cover(yt);
     state.me ??= (await yt.channel()).id;
+    if (state.owed.length) await keepRecords(true); // last chance for a live picture before the next person takes over
     joined = await joinTheLine(yt, state, config, now, log, state.me);
     log(`${joined} joined. ${state.line.length} in line.`);
 
@@ -129,6 +130,7 @@ export async function run({ env, config, state, studio, now = Date.now(), rightN
       return log("YouTube won't take a new thumbnail yet, so their picture is still up. Trying again every run. To fix it now, change the thumbnail in YouTube Studio.");
     }
     state.removing = false;
+    state.owed = []; // and don't file a picture of them either
     state.lastTurn = 0; // the next person doesn't have to wait
     save();
     log("Took their picture off the video.");
@@ -180,14 +182,18 @@ export async function run({ env, config, state, studio, now = Date.now(), rightN
   }
 
   // The sheet is a bonus. If Google Drive has a bad day, the video still updates and the records catch up next time.
-  async function keepRecords() {
+  async function keepRecords(lastChance = false) {
     if (!env.SHEET_REFRESH_TOKEN || (!state.owed.length && !joined && !state.line.some((p) => !p.card))) return;
     try {
       const r = records(env, await signIn(env, env.SHEET_REFRESH_TOKEN));
       state.files ??= await r.create();
       for (const t of state.owed.slice(0, 3)) {
+        const s = await studio(), up = t.number === state.turns && state.current;
+        // While they're still up, get a picture of the real thing. If YouTube still shows the old one, try again next run.
+        const live = !t.picture && up && s.live ? await s.live(config.videoId, Buffer.from(t.thumb, "base64")).catch(() => null) : null;
+        if (!live && !t.picture && up && s.live && !lastChance) { log("YouTube hasn't swapped the thumbnail everywhere yet. Their live picture comes next time."); break; }
         t.picture ??= await r.savePicture(state.files.folder, `${String(t.number).padStart(5, "0")}.jpg`,
-          await (await studio()).receipt({ ...t, thumb: `data:image/jpeg;base64,${t.thumb}`, views: t.views.toLocaleString("en-CA") }));
+          await s.receipt({ ...t, live: !!live, thumb: `data:image/jpeg;base64,${live ? Buffer.from(live).toString("base64") : t.thumb}`, views: t.views.toLocaleString("en-CA") }));
         await r.addTurn(state.files.sheet, t);
         state.owed.shift();
       }

@@ -25,4 +25,4 @@ A YouTube video whose title and thumbnail show each subscriber in turn. Read REA
 - GitHub's cron didn't fire for this new repo, so every run starts the next one.
 
 ## Not done yet
-- Not connected to a real channel yet, and never run on GitHub's machines. The Google calls have only run against the pretend version.
+- A long line of real people hasn't been tested, only a pretend one. YouTube's limit on thumbnail changes is unpublished.

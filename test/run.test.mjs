@@ -173,6 +173,15 @@ test("commented while private, then changed the setting: asked again and let in"
 test("comments turned off doesn't stop anything", async () => {
   g.break = [{ on: "GET /yt/commentThreads", code: 403, reason: "commentsDisabled" }]; g.subscribe("a", NOON - MIN); await go(NOON); g.subscribe("b", NOON + MIN); await go(NOON + 15 * MIN); assert.equal(state.turns, 2);
 });
+test("the saved picture is a live one from YouTube, now or next run, and never holds up the line", async () => {
+  let seen = []; const studio = (live) => async () => ({ ...fakeStudio, live, receipt: async (r) => { seen.push([r.name, r.live, Buffer.from(r.thumb.split(",")[1], "base64").toString().slice(0, 4)]); return Buffer.from("r"); } });
+  const yes = async () => Buffer.from("LIVE"), no = async () => null, broken = async () => { throw new Error("x"); };
+  g.subscribe("a", NOON - MIN); await go(NOON, { studio: studio(yes) }); assert.deepEqual(seen.filter((s) => s[1] !== false || s[0] === "a"), [["a", true, "LIVE"]]); assert.equal(g.turns.length, 1);
+  seen = []; g.subscribe("b", NOON + MIN); await go(NOON + 15 * MIN, { studio: studio(no) }); assert.equal(state.turns, 2); assert.equal(state.owed.length, 1);
+  await go(NOON + 20 * MIN, { studio: studio(yes) }); assert.deepEqual(seen.filter((s) => s[1]), [["b", true, "LIVE"]]); assert.equal(g.turns.length, 2);
+  seen = []; g.subscribe("c", NOON + 21 * MIN); await go(NOON + 30 * MIN, { studio: studio(broken) }); g.subscribe("d", NOON + 31 * MIN); await go(NOON + 45 * MIN, { studio: studio(no) });
+  assert.equal(state.turns, 4); assert.ok(seen.some((s) => s[0] === "c" && !s[1])); assert.equal(g.turns.length, 3);
+});
 test("names: long, invisible and tricky ones", () => {
   assert.ok(makeTitle(config.title, "👩‍👩‍👧‍👦".repeat(30)).length <= 100); assert.equal(cleanName(" <b>Max\u202E\n Power "), "bMax Power"); assert.equal(makeTitle("{name}!", "$&"), "$&!"); assert.equal(isRude("Discover", ["poop"]), false);
 });

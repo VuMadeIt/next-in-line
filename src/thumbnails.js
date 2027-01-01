@@ -29,5 +29,5 @@ export const receipt = {
   css: `.re{width:1280px;background:#fff;color:#121212;font-family:"Figtree","Noto Sans JP",sans-serif;padding:44px;box-sizing:border-box}
 .re img{display:block;width:1192px;height:670px}.re h1{font-size:50px;line-height:1.15;margin:30px 0 8px;letter-spacing:-.02em;overflow-wrap:anywhere}
 .re p{margin:0;font-size:30px;line-height:1.45;color:#4d4d4d}.re .b{margin-top:26px;padding-top:22px;border-top:3px solid #121212;color:#121212}`,
-  html: (r) => `<div class="re"><img src="${r.thumb}" alt=""><h1>${r.title}</h1>${r.views === undefined ? "" : `<p>${r.views} views at the time</p>`}<p class="b">${r.name}, ${r.from ? `you were number ${r.number} in line. Your turn started ${r.from.replace(/\.$/, "")}.` : `you're number ${r.number}. Your turn on the real video is coming.`}</p></div>`,
+  html: (r) => `<div class="re"><img src="${r.thumb}" alt=""><h1>${r.title}</h1>${r.views === undefined ? "" : `<p>${r.views} views at the time${r.live ? ". Captured live from YouTube" : ""}</p>`}<p class="b">${r.name}, ${r.from ? `you were number ${r.number} in line. Your turn started ${r.from.replace(/\.$/, "")}.` : `you're number ${r.number}. Your turn on the real video is coming.`}</p></div>`,
 };
