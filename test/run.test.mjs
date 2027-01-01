@@ -49,7 +49,7 @@ test("unsafe picture becomes an initial, rude names and adverts are skipped", as
 test("the sheet gets a row, a picture and the line, and names can't be formulas", async () => {
   g.subscribe("=1+1", NOON - MIN); await go(NOON);
   assert.equal(g.turns[0][1], "=1+1"); assert.equal(g.turns[0][3], 1234567); assert.match(g.turns[0][4], /HYPERLINK\("https:\/\/drive/); assert.deepEqual(g.shared, ["SHEET", "FOLDER"]);
-  g.subscribe("b", NOON + MIN); g.subscribe("c", NOON + 2 * MIN); await go(NOON + 30 * MIN); assert.equal(g.line[0][3], "Your picture"); assert.deepEqual(g.line[1].slice(0, 2), [1, "c"]); assert.match(g.line[1][2], /^around Mon.* 3:50/); assert.match(g.line[1][3], /HYPERLINK/);
+  g.subscribe("b", NOON + MIN); g.subscribe("c", NOON + 2 * MIN); await go(NOON + 30 * MIN); assert.equal(g.line[0][3], "Your picture"); assert.deepEqual(g.line[1].slice(0, 2), [1, "c"]); assert.match(g.line[1][2], /^around Mon.* 3:46/); assert.match(g.line[1][3], /HYPERLINK/);
 });
 test("Drive being down doesn't stop the video, and records catch up", async () => {
   g.driveDown = true; g.subscribe("a", NOON - MIN); await go(NOON); assert.equal(title(), "a is my latest subscriber"); assert.equal(g.turns.length, 0);

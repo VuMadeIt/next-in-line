@@ -207,8 +207,8 @@ export async function run({ env, config, state, studio, now = Date.now(), rightN
         p.card = await r.savePicture(state.files.folder, `early-${String(number).padStart(5, "0")}.jpg`,
           await s.receipt({ number, name: p.name, title: makeTitle(config.title, p.name), thumb: `data:image/jpeg;base64,${Buffer.from(thumb).toString("base64")}` }));
       }
-      const when = (place) => { // a guess, rounded to 10 minutes
-        const gap = Math.max(each, 24 * HOUR / perDay), at = Math.ceil((Math.max(state.lastTurn, now - each) + (place + 1) * gap) / 600e3) * 600e3;
+      const when = (place) => { // a guess, rounded down so nobody who shows up on time has already missed it
+        const gap = Math.max(each, 24 * HOUR / perDay), at = Math.floor((Math.max(state.lastTurn, now - each) + (place + 1) * gap) / 60e3) * 60e3;
         const show = (o) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", ...o }).format(at);
         return at - now < 36 * HOUR ? `around ${show({ weekday: "short", hour: "numeric", minute: "2-digit" })}` : `around ${show({ month: "short", day: "numeric" })}`;
       };

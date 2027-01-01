@@ -90,7 +90,7 @@ export function records(env, token) {
     // Makes the sheet and picture folder on the first run. Anyone with the link can look, nobody can edit.
     async create() {
       const head = (id, title, widths, ...cols) => ({ properties: { sheetId: id, title, gridProperties: { frozenRowCount: 1 } }, data: [{ rowData: [row(...cols.map(text))], columnMetadata: widths.map((pixelSize) => ({ pixelSize })) }] });
-      const s = await call(token, "POST", sheets, { properties: { title: "Everyone who has been on this thumbnail" }, sheets: [head(1, "Had their turn", [80, 260, 200, 100, 140], "Number", "Name", "Started (Toronto time)", "Views then", "Your picture"), head(2, "In line", [80, 260, 210, 180], "Place", "Name", "Your turn (Toronto time)", "Your picture")] });
+      const s = await call(token, "POST", sheets, { properties: { title: "Everyone who has been on this thumbnail" }, sheets: [head(2, "In line", [80, 260, 290, 180], "Place", "Name", "Check my channel at (Toronto time)", "Your picture"), head(1, "Had their turn", [80, 260, 200, 100, 140], "Number", "Name", "Started (Toronto time)", "Views then", "Your picture")] });
       const f = await call(token, "POST", `${drive}/files?fields=id`, { name: "Latest subscriber proof", mimeType: "application/vnd.google-apps.folder" });
       for (const id of [s.spreadsheetId, f.id]) await call(token, "POST", `${drive}/files/${id}/permissions`, { role: "reader", type: "anyone" });
       return { sheet: s.spreadsheetId, folder: f.id };
@@ -105,7 +105,7 @@ export function records(env, token) {
     addTurn: (sheet, t) => call(token, "POST", `${sheets}/${sheet}:batchUpdate`, { requests: [{ appendCells: { sheetId: 1, fields: "userEnteredValue", rows: [row({ userEnteredValue: { numberValue: t.number } }, text(t.name), text(t.from), { userEnteredValue: { numberValue: t.views } }, link(t.picture, "see it and save it"))] } }] }),
     showLine: (sheet, queue, when) => call(token, "POST", `${sheets}/${sheet}:batchUpdate`, { requests: [
       { updateCells: { range: { sheetId: 2, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: 4 }, fields: "userEnteredValue" } },
-      { appendCells: { sheetId: 2, fields: "userEnteredValue", rows: [row(...["Place", "Name", "Your turn (Toronto time)", "Your picture"].map(text)), ...queue.slice(0, 5000).map((p, i) => row({ userEnteredValue: { numberValue: i + 1 } }, text(p.name), text(when(i)), p.card ? link(p.card, "see it and save it") : text("being made")))] } },
+      { appendCells: { sheetId: 2, fields: "userEnteredValue", rows: [row(...["Place", "Name", "Check my channel at (Toronto time)", "Your picture"].map(text)), ...queue.slice(0, 5000).map((p, i) => row({ userEnteredValue: { numberValue: i + 1 } }, text(p.name), text(when(i)), p.card ? link(p.card, "see it and save it") : text("being made")))] } },
     ] }),
   };
 }
